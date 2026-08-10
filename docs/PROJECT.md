@@ -1,6 +1,6 @@
 # Cube Flip
 
-A calm, endless, isometric 3D puzzle instrument. The player rolls cubes and topples stacks across a growing grid, building colored towers while every position acts as a note in a D Lydian sound field. The current prototype is an exploratory toy: it has scoring but no loss state, objectives, progression, or economy.
+A calm, endless, isometric 3D puzzle instrument. The player rolls cubes and topples stacks across a growing grid, building colored towers while every position acts as a note in a selected musical scale (default D Lydian).
 
 ## Confirmed gameplay rules
 
