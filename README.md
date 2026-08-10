@@ -2,6 +2,9 @@
 
 Cube Flip is an explorative musical space for creating procedurally generated dub-ambient soundscapes through play. Choose a key and scale, then hear notes, arpeggios, and chords evolve as you play. All sound is procedurally generated and synthesized in the browser with the Web Audio API.
 
+Demo: https://botway.github.io/cubeflip/
+
+
 ## Play
 
 - Swipe a cube in any direction to roll it.
