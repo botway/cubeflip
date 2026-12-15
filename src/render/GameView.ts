@@ -146,8 +146,16 @@ export class GameView {
     this.cubeView.beginTopple(result)
   }
 
-  beginStackMerge(cubeId: number, matchingBands: MatchBand[], stackHeight: number): StackMergeStart {
-    return this.cubeView.beginStackMerge(cubeId, matchingBands, stackHeight)
+  setScoreHandler(handler: NonNullable<CubeView['onScore']>): void {
+    this.cubeView.onScore = handler
+  }
+
+  project(position: THREE.Vector3): THREE.Vector3 {
+    return position.clone().project(this.camera)
+  }
+
+  beginStackMerge(cubeId: number, matchingBands: MatchBand[], stackHeight: number, points: number): StackMergeStart {
+    return this.cubeView.beginStackMerge(cubeId, matchingBands, stackHeight, points)
   }
 
   showStackNotes(cubeId: number, notes: Array<{
@@ -300,6 +308,11 @@ export class GameView {
       boardDiagonal * 0.72,
       boardDiagonal / Math.max(aspect, 0.45),
     ) + stackAllowance
+    if (this.board.fixedSize) {
+      // Center the projected vertical span, including towers on the far edge.
+      this.targetCameraFocus.y = tallestStack * 0.46
+      this.autoViewHeight = Math.max(boardDiagonal / aspect, boardDiagonal * 0.65 + tallestStack * 0.73)
+    }
     this.applyCameraFrustum()
     this.renderer.setSize(this.viewportWidth, this.viewportHeight, false)
   }
@@ -333,6 +346,7 @@ export class GameView {
     }
     this.camera.position.x = this.cameraFocus.x + Math.cos(this.cameraAngle) * this.cameraRadius
     this.camera.position.z = this.cameraFocus.z + Math.sin(this.cameraAngle) * this.cameraRadius
+    if (this.board.fixedSize) this.camera.position.y = 9 + this.cameraFocus.y
     this.camera.lookAt(this.cameraFocus)
     this.board.coverVisibleFloor(
       this.cameraFocus,

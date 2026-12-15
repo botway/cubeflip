@@ -538,6 +538,56 @@ export class DivineSoundscape {
     ))
   }
 
+  playBlitzImpact(row: number, column: number, color: FaceId): void {
+    void this.withContext(context => {
+      if (!this.dryBus) return
+      const time = context.currentTime + 0.008
+      const tones = dubChordTonesAt(row, column)
+
+
+      // Pitch the transient down to a bass octave of the local chord.
+      let bass = tones[0]!.frequency
+      while (bass > 90) bass /= 2
+      while (bass < 45) bass *= 2
+      const sub = context.createOscillator()
+      const envelope = context.createGain()
+      sub.frequency.setValueAtTime(bass * 3, time)
+      sub.frequency.exponentialRampToValueAtTime(bass, time + .105)
+      envelope.gain.setValueAtTime(.0001, time)
+      envelope.gain.exponentialRampToValueAtTime(.22, time + .012)
+      envelope.gain.exponentialRampToValueAtTime(.0001, time + .85)
+      sub.connect(envelope).connect(this.dryBus)
+      sub.start(time)
+      sub.stop(time + .86)
+
+      // A soft chord under a stereo cascade of bell tones.
+      const bell = (frequency: number, start: number, peak: number, pan: number, duration: number) => {
+        const voice = context.createOscillator()
+        const gain = context.createGain()
+        const stereo = context.createStereoPanner()
+        stereo.pan.value = pan
+        voice.frequency.value = frequency
+        gain.gain.setValueAtTime(.0001, start)
+        gain.gain.exponentialRampToValueAtTime(peak, start + .018)
+        gain.gain.exponentialRampToValueAtTime(.0001, start + duration)
+        voice.connect(gain).connect(stereo)
+        stereo.connect(this.dryBus!)
+        if (this.reverbInput) stereo.connect(this.reverbInput)
+        voice.start(start)
+        voice.stop(start + duration + .01)
+      }
+      tones.forEach((tone, index) => {
+        bell(tone.frequency, time, .095, index % 2 ? .25 : -.25, 2.8)
+      })
+      for (let i = 0; i < 8; i++) {
+        const tone = tones[i % tones.length]!
+        const frequency = tone.frequency * (i < tones.length ? 2 : 4)
+        bell(frequency, time + .05 + i * .074, .085 - i * .006,
+          (i % 2 ? 1 : -1) * (.2 + i * .07), 1.8 + color * .1)
+      }
+    })
+  }
+
   playDubStab(row: number, column: number, color: FaceId): void {
     void this.withContext((context) => this.playDubChord({ id: -2, row, column, color }, context.currentTime + 0.012, true))
   }

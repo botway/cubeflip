@@ -8,11 +8,12 @@ import type {
   PromotionResult,
   ToppleLanding,
 } from '../simulation/gameState'
-import { cubeSize } from '../simulation/gameState'
+import { cubeSize, exposedColorOf } from '../simulation/gameState'
 import { BoardView } from './BoardView'
 import { CUBE_SIZE, FACE_STYLES, FLIP_ANGLE } from './theme'
 
 export interface PendingMergeAnimation {
+  points: number
   matchingCubeIds: number[]
   matchingBands: MatchBand[]
   stackHeight: number
@@ -54,6 +55,7 @@ interface CubeMeshView {
 interface StackLayerAnimation {
   object: THREE.Group
   targetCubeId: number
+  points: number
   targetLevel: number
   startPosition: THREE.Vector3
   startQuaternion: THREE.Quaternion
@@ -371,7 +373,9 @@ export class CubeView {
     }
   }
 
-  beginStackMerge(cubeId: number, matchingBands: MatchBand[], stackHeight: number): StackMergeStart {
+  onScore?: (position: THREE.Vector3, color: FaceId, points: number) => void
+
+  beginStackMerge(cubeId: number, matchingBands: MatchBand[], stackHeight: number, points: number): StackMergeStart {
     const view = this.cubeViews.get(cubeId)
     if (!view) return { existingHeight: 0, sourceLayerCount: 0 }
     const cube = this.cubes[cubeId]
@@ -414,6 +418,7 @@ export class CubeView {
       this.stackAnimations.push({
         object,
         targetCubeId: cubeId,
+        points: index === sourceLayers.length - 1 ? points : 0,
         targetLevel,
         startPosition: source.position,
         startQuaternion: source.quaternion,
@@ -727,6 +732,9 @@ export class CubeView {
             this.addLargeCubeLayer(targetView, targetCube, animation.targetLevel)
           } else {
             this.addCubeLayer(targetView, animation.targetCubeId, animation.targetLevel)
+          }
+          if (animation.points && targetCube) {
+            this.onScore?.(animation.targetPosition, exposedColorOf(targetCube), animation.points)
           }
           this.matchFlashes.set(animation.targetCubeId, 0.34)
         }

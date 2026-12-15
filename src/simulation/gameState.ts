@@ -128,7 +128,7 @@ function randomFaceId(random: () => number): FaceId {
   return Math.floor(random() * 6) as FaceId
 }
 
-function solidFaces(color: FaceId): CubeFaces {
+export function solidFaces(color: FaceId): CubeFaces {
   return {
     top: color,
     bottom: color,
@@ -166,7 +166,7 @@ export function cubeSize(cube: CubeState): number {
 }
 
 export class CubeFlipGame {
-  private readonly random: () => number
+  protected readonly random: () => number
   cubes: CubeState[] = []
   score = 0
   moves = 0
@@ -219,6 +219,14 @@ export class CubeFlipGame {
 
   }
 
+  protected allowsCell(_row: number, _column: number): boolean {
+    return true
+  }
+
+  protected mergePoints(layers: number): number {
+    return layers * 100
+  }
+
   flip(cubeId: number, direction: FlipDirection): FlipResult {
     const cube = this.cubes[cubeId]
     if (!cube || !cube.active || this.gameOver) {
@@ -250,7 +258,7 @@ export class CubeFlipGame {
     const targetColumn = cube.column + offset.column
     const isOccupied = this.isFootprintOccupied(targetRow, targetColumn, 1, cube.id)
 
-    if (isOccupied) {
+    if (isOccupied || !this.allowsCell(targetRow, targetColumn)) {
       return {
         cubeId,
         action: 'roll',
@@ -472,7 +480,7 @@ export class CubeFlipGame {
     promotion?: PromotionResult
   } {
     const absorbedLayers = this.takeMatchBands(bands)
-    const points = absorbedLayers.length * 100
+    const points = this.mergePoints(absorbedLayers.length)
     cube.stackLayers.push(...absorbedLayers)
     cube.height = 1 + cube.stackLayers.length
     this.score += points
@@ -489,7 +497,7 @@ export class CubeFlipGame {
    * layer by ejecting it to the closest clear cell. The board grows forever, so
    * this always has a legal destination and never needs to delete a cube.
    */
-  private promoteStackIfReady(cube: CubeState): PromotionResult | undefined {
+  protected promoteStackIfReady(cube: CubeState): PromotionResult | undefined {
     if (cubeSize(cube) !== 1 || cube.height < 8 || !isMonochromeStack(cube)) return undefined
 
     const sourceHeight = cube.height
@@ -699,7 +707,7 @@ export class CubeFlipGame {
       const canReachEveryCell = Array.from({ length: candidateHeight }, (_, index) => {
         const row = cube.row + offset.row * (index + 1)
         const column = cube.column + offset.column * (index + 1)
-        return (terrainHeights.get(`${row},${column}`) ?? 0) <= hingeHeight
+        return this.allowsCell(row, column) && (terrainHeights.get(`${row},${column}`) ?? 0) <= hingeHeight
       }).every(Boolean)
       if (canReachEveryCell) {
         fallingHeight = candidateHeight
@@ -831,7 +839,7 @@ export class CubeFlipGame {
     }
   }
 
-  private maybeSpawnCube(): number | null {
+  protected maybeSpawnCube(): number | null {
     if (this.moves % RISE_INTERVAL !== 0) return null
 
     const frontier = new Map<string, { row: number; column: number }>()
@@ -1042,7 +1050,7 @@ export class CubeFlipGame {
     }
   }
 
-  private reuseInactiveCube(
+  protected reuseInactiveCube(
     faces: CubeFaces,
     initialTurns: FlipDirection[],
     row: number,

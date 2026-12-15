@@ -28,7 +28,7 @@ export class GameController {
   private readonly simulation: CubeFlipGame
   private readonly view: GameView
   private readonly soundscape: DivineSoundscape
-  private readonly hud: Hud
+  private readonly hud?: Hud
   private selectedCubeId: number | null = null
   private inputLocked = false
   private queuedSpawnCubeId: number | null = null
@@ -39,7 +39,7 @@ export class GameController {
     simulation: CubeFlipGame,
     view: GameView,
     soundscape: DivineSoundscape,
-    hud: Hud,
+    hud?: Hud,
   ) {
     this.simulation = simulation
     this.view = view
@@ -53,9 +53,9 @@ export class GameController {
       onPromotionComplete: (promotion) => this.handlePromotionComplete(promotion),
     }
     this.view.setAnimationCallbacks(callbacks)
-    this.hud.setScaleHandler((scaleId) => this.setScale(scaleId))
-    this.hud.setKeyHandler((keyId) => this.setKey(keyId))
-    this.hud.setNoteVisibilityHandler((visible) => this.view.setNoteFeedbackEnabled(visible))
+    this.hud?.setScaleHandler((scaleId) => this.setScale(scaleId))
+    this.hud?.setKeyHandler((keyId) => this.setKey(keyId))
+    this.hud?.setNoteVisibilityHandler((visible) => this.view.setNoteFeedbackEnabled(visible))
   }
 
   initialize(): void {
@@ -83,6 +83,17 @@ export class GameController {
       return
     }
     this.view.setZoom(action.zoom)
+  }
+
+  revealSpawn(id: number): void {
+    this.queuedSpawnCubeId = id
+    this.spawnRevealReady = true
+    this.update()
+  }
+
+  removeCleared(ids: number[]): void {
+    this.view.refreshCubes(ids, this.simulation.cubes)
+    this.syncStackDrones()
   }
 
   update(): void {
@@ -120,12 +131,12 @@ export class GameController {
 
   setScale(scaleId: ScaleId): void {
     this.soundscape.setScale(scaleId)
-    this.hud.setScale(scaleId)
+    this.hud?.setScale(scaleId)
   }
 
   setKey(keyId: KeyId): void {
     this.soundscape.setKey(keyId)
-    this.hud.setKey(keyId)
+    this.hud?.setKey(keyId)
   }
 
   private selectCube(cubeId: number): void {
@@ -251,7 +262,7 @@ export class GameController {
       this.syncStackDrones()
       return
     }
-    const start = this.view.beginStackMerge(cubeId, pendingMerge.matchingBands, pendingMerge.stackHeight)
+    const start = this.view.beginStackMerge(cubeId, pendingMerge.matchingBands, pendingMerge.stackHeight, pendingMerge.points)
     const cube = this.simulation.cubes[cubeId]
     if (cube) {
       const layerColors = this.cubeLayerColors(cube)
@@ -357,6 +368,7 @@ export class GameController {
 
   private pendingMergeFrom(result: FlipResult | MergeResult): PendingMergeAnimation {
     return {
+      points: result.points,
       matchingCubeIds: result.matchingCubeIds,
       matchingBands: result.matchingBands,
       stackHeight: result.stackHeight,

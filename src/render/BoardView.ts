@@ -12,6 +12,7 @@ export interface BoardBounds {
 }
 
 export class BoardView {
+  fixedSize?: number
   readonly group = new THREE.Group()
   readonly targetFocus = new THREE.Vector3()
 
@@ -93,7 +94,10 @@ export class BoardView {
     }
 
     const previousBounds = { ...this.bounds }
-    for (const cube of cubes) {
+    if (this.fixedSize) {
+      this.bounds = { minRow: 0, minColumn: 0, maxRow: this.fixedSize - 1, maxColumn: this.fixedSize - 1 }
+    }
+    for (const cube of this.fixedSize ? [] : cubes) {
       if (!cube.active) continue
       this.bounds.minRow = Math.min(this.bounds.minRow, cube.row - 1)
       this.bounds.maxRow = Math.max(this.bounds.maxRow, cube.row + cubeSize(cube))
