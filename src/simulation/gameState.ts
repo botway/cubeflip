@@ -223,6 +223,10 @@ export class CubeFlipGame {
     return true
   }
 
+  protected allowsToppleCell(row: number, column: number) {
+    return this.allowsCell(row, column)
+  }
+
   protected mergePoints(layers: number): number {
     return layers * 100
   }
@@ -310,6 +314,7 @@ export class CubeFlipGame {
     toppleLandings: ToppleLanding[],
     ignoredCubeIds: number[] = [],
     sameMoveCubeIds: number[] = [],
+    allowSameMoveMatches = false,
   ): MergeResult[] {
     const ignoredSet = new Set(ignoredCubeIds)
     const freshLevelByCubeId = new Map(
@@ -364,7 +369,7 @@ export class CubeFlipGame {
         return freshLevel !== undefined && topBandStartOf(cube) < freshLevel
       })
       const triggeredByFreshLanding = freshMembers.length > 0
-        && (externalMembers.length > 0 || hasExternalMatchingSupport)
+        && (allowSameMoveMatches || externalMembers.length > 0 || hasExternalMatchingSupport)
       if (!triggeredByFreshLanding) continue
 
       const anchor = freshMembers.reduce((topmost, cube) => (
@@ -707,7 +712,7 @@ export class CubeFlipGame {
       const canReachEveryCell = Array.from({ length: candidateHeight }, (_, index) => {
         const row = cube.row + offset.row * (index + 1)
         const column = cube.column + offset.column * (index + 1)
-        return this.allowsCell(row, column) && (terrainHeights.get(`${row},${column}`) ?? 0) <= hingeHeight
+        return this.allowsToppleCell(row, column) && (terrainHeights.get(`${row},${column}`) ?? 0) <= hingeHeight
       }).every(Boolean)
       if (canReachEveryCell) {
         fallingHeight = candidateHeight

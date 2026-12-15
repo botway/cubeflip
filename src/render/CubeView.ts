@@ -65,8 +65,13 @@ interface StackLayerAnimation {
   duration: number
 }
 
+const TOPPLE_TIME = 0.82
+const BREAK_TIME = TOPPLE_TIME + 0.09
+const DROP_TIME = 0.21
+
 interface ToppleAnimation {
   layers: Array<{
+    impact?: { position: THREE.Vector3; breakSurface: () => void }
     object: THREE.Group
     startPosition: THREE.Vector3
     startQuaternion: THREE.Quaternion
@@ -304,6 +309,8 @@ export class CubeView {
     }
   }
 
+  toppleSurface?: (landing: ToppleLanding) => { height: number; breakSurface: () => void } | undefined
+
   beginTopple(result: FlipResult): void {
     const view = this.cubeViews.get(result.cubeId)
     if (!view) return
@@ -319,6 +326,8 @@ export class CubeView {
       const base = targetCube ? this.positionForCube(targetCube) : this.board.positionFor(landing.row, landing.column)
       return base.add(new THREE.Vector3(0, landing.targetLevel * this.layerSpacingFor(targetCube ?? sourceCube!), 0))
     })
+    const surfaces = result.toppleLandings.map(landing => this.toppleSurface?.(landing))
+    const hasSurface = surfaces.some(Boolean)
     const pivotHeight = view.targetPosition.y + result.retainedHeight * this.layerSpacingFor(sourceCube!)
     const settleHeight = Math.max(
       pivotHeight,
@@ -332,6 +341,12 @@ export class CubeView {
       const targetPosition = targetPositions[index] ?? startPosition.clone()
       const spreadPosition = targetPosition.clone()
       spreadPosition.y = settleHeight
+      const surface = surfaces[index]
+      const impact = surface && {
+        position: targetPosition.clone().setY(targetPosition.y + (surface.height + CUBE_SIZE) / 2),
+        breakSurface: surface.breakSurface,
+      }
+      if (impact) spreadPosition.y = Math.max(spreadPosition.y, impact.position.y + 0.45)
       const targetQuaternion = landing
         ? this.layerQuaternionFor(landing.targetCubeId, landing.targetLevel)
         : startQuaternion.clone()
@@ -343,6 +358,7 @@ export class CubeView {
         startPosition,
         startQuaternion,
         spreadPosition,
+        impact,
         targetPosition,
         targetQuaternion,
       }
@@ -369,7 +385,7 @@ export class CubeView {
       spilled: result.spilled,
       displaced,
       elapsed: 0,
-      duration: 0.82,
+      duration: hasSurface ? BREAK_TIME + DROP_TIME : TOPPLE_TIME,
     }
   }
 
@@ -792,8 +808,10 @@ export class CubeView {
     }
 
     if (this.toppleAnimation) {
+      const previous = this.toppleAnimation.elapsed
       this.toppleAnimation.elapsed += delta
-      const progress = Math.min(1, this.toppleAnimation.elapsed / this.toppleAnimation.duration)
+      const elapsed = this.toppleAnimation.elapsed
+      const progress = Math.min(1, elapsed / TOPPLE_TIME)
       const unfoldEnd = 0.64
 
       for (const layer of this.toppleAnimation.layers) {
@@ -802,6 +820,12 @@ export class CubeView {
           const eased = unfold * unfold * (3 - 2 * unfold)
           layer.object.position.lerpVectors(layer.startPosition, layer.spreadPosition, eased)
           layer.object.position.y += Math.sin(Math.PI * unfold) * 0.16
+          if (layer.impact) {
+            // Lift clear of the obstacle before moving across its edge.
+            const lift = Math.min(1, unfold / 0.32)
+            layer.object.position.y = layer.startPosition.y +
+              (layer.spreadPosition.y - layer.startPosition.y) * lift * (2 - lift)
+          }
           layer.object.quaternion.slerpQuaternions(
             layer.startQuaternion,
             layer.targetQuaternion,
@@ -810,8 +834,11 @@ export class CubeView {
         } else {
           const settle = (progress - unfoldEnd) / (1 - unfoldEnd)
           const gravity = settle * settle
-          layer.object.position.lerpVectors(layer.spreadPosition, layer.targetPosition, gravity)
-          if (settle > 0.78) {
+          layer.object.position.lerpVectors(layer.spreadPosition, layer.impact?.position ?? layer.targetPosition, gravity)
+          if (layer.impact && elapsed >= BREAK_TIME) {
+            const drop = Math.min(1, (elapsed - BREAK_TIME) / DROP_TIME)
+            layer.object.position.lerpVectors(layer.impact.position, layer.targetPosition, drop * drop)
+          } else if (!layer.impact && settle > 0.78) {
             layer.object.position.y += Math.sin((settle - 0.78) / 0.22 * Math.PI) * 0.035
           }
           layer.object.quaternion.copy(layer.targetQuaternion)
@@ -822,7 +849,10 @@ export class CubeView {
         displaced.view.group.position.y += Math.sin(Math.PI * progress) * 0.16
       }
 
-      if (progress >= 1) {
+      if (elapsed >= BREAK_TIME && previous < BREAK_TIME) {
+        for (const layer of this.toppleAnimation.layers) layer.impact?.breakSurface()
+      }
+      if (elapsed >= this.toppleAnimation.duration) {
         const result: ToppleAnimationResult = {
           sourceCubeId: this.toppleAnimation.sourceCubeId,
           toppleLandings: this.toppleAnimation.toppleLandings.map((landing) => ({ ...landing })),

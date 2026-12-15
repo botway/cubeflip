@@ -538,6 +538,37 @@ export class DivineSoundscape {
     ))
   }
 
+  playGlassBreak(row: number, column: number, index: number): void {
+    void this.withContext(context => {
+      if (!this.dryBus) return
+      const start = context.currentTime + .008 + index * .055
+      const root = tileToneAt(row, column).frequency
+      const pitch = root * 2 ** Math.ceil(Math.log2(640 / root))
+      const pan = context.createStereoPanner()
+      pan.pan.value = (column - 2.5) * .18
+      pan.connect(this.dryBus)
+      if (this.reverbInput) pan.connect(this.reverbInput)
+      // A sharp, inharmonic strike followed by two quieter, pitched glints.
+      const ring = (ratio: number, delay: number, level: number, decay: number) => {
+        const at = start + delay
+        const voice = context.createOscillator()
+        const envelope = context.createGain()
+        voice.frequency.value = pitch * ratio
+        envelope.gain.setValueAtTime(.0001, at)
+        envelope.gain.exponentialRampToValueAtTime(level / (1 + index * .4), at + .003)
+        envelope.gain.exponentialRampToValueAtTime(.0001, at + decay)
+        voice.connect(envelope).connect(pan)
+        voice.start(at)
+        voice.stop(at + decay + .01)
+      }
+      ring(1, 0, .135, .94)
+      ring(2.71, 0, .064, .14)
+      ring(4.18, .012, .038, .09)
+      ring(2, .046, .069, .49)
+      ring(1.5, .099, .056, .78)
+    })
+  }
+
   playBlitzImpact(row: number, column: number, color: FaceId): void {
     void this.withContext(context => {
       if (!this.dryBus) return

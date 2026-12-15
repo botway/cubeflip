@@ -146,6 +146,10 @@ export class GameView {
     this.cubeView.beginTopple(result)
   }
 
+  setToppleSurface(surface: CubeView['toppleSurface']) {
+    this.cubeView.toppleSurface = surface
+  }
+
   setScoreHandler(handler: NonNullable<CubeView['onScore']>): void {
     this.cubeView.onScore = handler
   }

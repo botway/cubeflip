@@ -4,23 +4,36 @@ import { GameController } from '../game/GameController'
 import { InputController } from '../input/InputController'
 import { GameView } from '../render/GameView'
 import { FACE_STYLES } from '../render/theme'
+import { Glass, GLASS_BONUS } from './Glass'
+import { createGlassView, GLASS_SIZE } from './GlassView'
 import { Overflow, SIZE } from './Overflow'
 import { createScoreEffects } from './ScoreEffects'
 import './style.css'
 
 const el = (id: string) => document.getElementById(id)!
-const game = new Overflow()
+const glass = document.body.dataset.mode === 'glass' ? new Glass() : null
+const game = glass ?? new Overflow()
 const view = new GameView(el('game'))
 view.board.fixedSize = SIZE
+if (glass) view.setToppleSurface(landing => {
+  if (!glass.blocks.has(landing.row * SIZE + landing.column)) return
+  return { height: GLASS_SIZE, breakSurface: () => glass.breakGlass(landing) }
+})
 const audio = new DivineSoundscape()
 const controller = new GameController(game, view, audio)
 const rules = el('rules') as HTMLDialogElement
 const end = el('end') as HTMLDialogElement
-const key = 'cubeflip.overflow.v1.best'
+const key = glass ? 'cubeflip.glass.best' : 'cubeflip.overflow.v1.best'
 let best = 0
 try { best = Number(localStorage.getItem(key)) || 0 } catch { /* session only */ }
 let busy = false
-const updateEffects = createScoreEffects(view, () => game.matchCombo)
+const effects = createScoreEffects(view, () => game.matchCombo)
+const obstacles = glass && createGlassView(view.board, glass, (row, column, index) => {
+  const pos = view.board.positionFor(row, column)
+  pos.y += (index % 2) * .75
+  effects.glass(pos, GLASS_BONUS)
+  audio.playGlassBreak(row, column, index)
+})
 const blastPool = [createBlast(view.board.group)]
 let activeBlast: ((now: number) => void) | null = null
 const format = (n: number) => n.toLocaleString('en-US')
@@ -45,6 +58,10 @@ function hud() {
   el('next').innerHTML = game.next.map(id =>
     `<svg viewBox="0 0 40 44" fill="${FACE_STYLES[id].color}"><title>${FACE_STYLES[id].name}</title><path d="M20 1 39 11 20 21 1 11Z"/><path opacity=".8" d="M1 14 18.5 24V43L1 33Z"/><path opacity=".6" d="M39 14 21.5 24V43L39 33Z"/></svg>`
   ).join('')
+  if (glass) {
+    if (!busy) el('tip').textContent = glass.tip
+    return
+  }
   el('tip').textContent = game.moves < 2 ? 'Swipe a cube to roll · Match colors to stack'
     : game.empty <= 5 ? 'Make space before the board fills'
     : game.moves < 6 ? 'Swipe a stack to topple it for double points'
@@ -79,6 +96,7 @@ function blast(result: NonNullable<ReturnType<Overflow['detonate']>>) {
       hud()
     }
     bursts.forEach(b => b.update(seconds))
+    if (exploded) obstacles?.update()
     if (seconds < BLAST_DURATION) return
     for (const burst of bursts) burst.root.visible = false
     activeBlast = null
@@ -105,7 +123,7 @@ const input = new InputController(view.element, {
 
 el('help').onclick = () => rules.showModal()
 function showRulesOnFirstVisit() {
-  const seenKey = 'cubeflip.blitz.has-seen-help'
+  const seenKey = glass ? 'cubeflip.glass.has-seen-help' : 'cubeflip.blitz.has-seen-help'
   try {
     if (localStorage.getItem(seenKey)) return
     localStorage.setItem(seenKey, 'true')
@@ -118,6 +136,7 @@ end.oncancel = e => e.preventDefault()
 el('again').onclick = () => {
   end.close()
   controller.reset()
+  obstacles?.reset()
   gain('')
   hud()
 }
@@ -126,8 +145,11 @@ view.prepareEffect(blastPool[0].root)
 hud()
 showRulesOnFirstVisit()
 view.start(() => {
-  updateEffects()
-  if (activeBlast) return activeBlast(performance.now())
+  // Keep the glass visible during the charge, until the blast reaches impact.
+  if (!activeBlast) obstacles?.update()
+  else activeBlast(performance.now())
+  effects.update()
+  if (activeBlast) return
   if (!busy || !view.canRevealSpawn) return
   const result = game.detonate()
   if (result) return blast(result)
@@ -140,16 +162,19 @@ view.start(() => {
     }
   }
   game.finishTurn()
+  obstacles?.update()
   busy = false
   hud()
 
   if (game.gameOver) {
+    if (glass) el('reason').textContent = game.empty ? 'NO MOVES LEFT' : 'NO FREE TILES'
     el('final').textContent = format(game.score)
     el('summary').textContent = game.moves + ' moves · Best ' + format(best)
     end.showModal()
   }
 })
 window.addEventListener('beforeunload', () => {
+  obstacles?.dispose()
   input.dispose()
   for (const burst of blastPool) burst.dispose()
   view.dispose()

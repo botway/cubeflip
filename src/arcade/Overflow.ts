@@ -2,6 +2,10 @@ import { CubeFlipGame, isMonochromeStack, solidFaces, type FaceId, type FlipDire
 
 export const SIZE = 6
 
+export function inBlast(row: number, column: number, centers: { row: number; column: number }[]) {
+  return centers.some(origin => Math.abs(row - origin.row) <= 1 && Math.abs(column - origin.column) <= 1)
+}
+
 export class Overflow extends CubeFlipGame {
   declare next: FaceId[]
   declare combo: number
@@ -57,9 +61,14 @@ export class Overflow extends CubeFlipGame {
     return SIZE * SIZE - this.cubes.filter(c => c.active).length
   }
 
-  spawn() {
+  protected freeCells() {
     const occupied = new Set(this.cubes.filter(c => c.active).map(c => c.row * SIZE + c.column))
-    const free = Array.from({ length: SIZE * SIZE }, (_, i) => i).filter(i => !occupied.has(i))
+    return Array.from({ length: SIZE * SIZE }, (_, i) => i).filter(i =>
+      !occupied.has(i) && this.allowsCell(Math.floor(i / SIZE), i % SIZE))
+  }
+
+  spawn() {
+    const free = this.freeCells()
     if (!free.length) return null
     this.spawning = true
     this.cascade = 1
@@ -72,8 +81,7 @@ export class Overflow extends CubeFlipGame {
   detonate() {
     const centers = this.cubes.filter(c => c.active && c.height >= 8 && isMonochromeStack(c))
     if (!centers.length) return null
-    const cleared = this.cubes.filter(c => c.active && centers.some(origin =>
-      Math.abs(c.row - origin.row) <= 1 && Math.abs(c.column - origin.column) <= 1))
+    const cleared = this.cubes.filter(c => c.active && inBlast(c.row, c.column, centers))
     let bonus = 0
     for (const cube of cleared) {
       bonus += centers.includes(cube) ? 2000 : 100 * cube.height

@@ -6,17 +6,16 @@ export function createScoreEffects(view: GameView, getCombo: () => number) {
   const effects = new Map<HTMLElement, Vector3>()
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
 
-  view.setScoreHandler((position, color, points) => {
+  function show(position: Vector3, tone: string, points: number, caption: string) {
     const group = document.createElement('div')
     group.className = 'reward'
     group.setAttribute('aria-hidden', 'true')
-    group.style.setProperty('--tone', FACE_STYLES[color].color)
+    group.style.setProperty('--tone', tone)
     const label = document.createElement('b')
     label.textContent = '+' + points.toLocaleString('en-US')
-    const combo = getCombo()
-    if (combo > 1) {
+    if (caption) {
       const badge = document.createElement('span')
-      badge.textContent = 'COMBO \u00d7' + combo
+      badge.textContent = caption
       label.append(badge)
     }
     group.append(label)
@@ -24,7 +23,7 @@ export function createScoreEffects(view: GameView, getCombo: () => number) {
     effects.set(group, position.clone())
 
     if (!motion.matches) {
-      const count = points >= 500 ? 18 : 12
+      const count = caption === 'GLASS' ? 6 : points >= 500 ? 18 : 12
       for (let i = 0; i < count; i++) {
         const angle = i * 2 * Math.PI / count
         const reach = 33 + (i * 13 % 29)
@@ -51,16 +50,27 @@ export function createScoreEffects(view: GameView, getCombo: () => number) {
       group.remove()
       effects.delete(group)
     }
+  }
+
+  view.setScoreHandler((position, color, points) => {
+    const combo = getCombo()
+    show(position, FACE_STYLES[color].color, points, combo > 1 ? 'COMBO \u00d7' + combo : '')
   })
 
-  return () => {
+  function update() {
     if (!effects.size) return
     const { clientWidth: w, clientHeight: h } = view.element
+    const placed: { x: number, y: number }[] = []
     for (const [group, position] of effects) {
       const p = view.project(position)
       const x = Math.max(50, Math.min(w - 50, (1 + p.x) * w / 2))
-      const y = Math.max(60, (1 - p.y) * h / 2)
+      let y = Math.max(60, (1 - p.y) * h / 2)
+      while (y >= 120 && placed.some(prev => Math.abs(prev.x - x) < 90 && Math.abs(prev.y - y) < 58)) {
+        y -= 60
+      }
+      placed.push({ x, y })
       group.style.transform = `translate3d(${x}px,${y}px,0)`
     }
   }
+  return { update, glass: (position: Vector3, points: number) => show(position, '#a4f5ff', points, 'GLASS') }
 }
