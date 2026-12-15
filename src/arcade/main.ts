@@ -1,4 +1,4 @@
-import { createBlast } from './Blast'
+import { BLAST_DURATION, IMPACT, blastTargets, createBlast } from './Blast'
 import { DivineSoundscape } from '../audio/soundscape'
 import { GameController } from '../game/GameController'
 import { InputController } from '../input/InputController'
@@ -21,7 +21,8 @@ let best = 0
 try { best = Number(localStorage.getItem(key)) || 0 } catch { /* session only */ }
 let busy = false
 const updateEffects = createScoreEffects(view, () => game.matchCombo)
-let blasting = false
+const blastPool = [createBlast(view.board.group)]
+let activeBlast: ((now: number) => void) | null = null
 const format = (n: number) => n.toLocaleString('en-US')
 
 function hud() {
@@ -58,16 +59,19 @@ function gain(message: string) {
 }
 
 function blast(result: NonNullable<ReturnType<Overflow['detonate']>>) {
-  blasting = true
   controller.removeCleared(result.centers.map(c => c.id))
-  const bursts = result.centers.map(c => createBlast(view.board.group,
-    view.board.positionFor(c.row, c.column), FACE_STYLES[c.faces.top].color))
+  const targets = blastTargets(result.centers, result.ids.map(id => game.cubes[id]))
+  const bursts = result.centers.map((c, i) => {
+    const burst = blastPool[i] ??= createBlast(view.board.group)
+    burst.begin(view.board.positionFor(c.row, c.column), c, targets[i])
+    return burst
+  })
   const origin = result.centers[0]!
   let exploded = false
   const start = performance.now()
   function frame(now: number) {
-    const seconds = Math.min(1.37, (now - start) / 1000)
-    if (!exploded && seconds >= .42) {
+    const seconds = Math.min(BLAST_DURATION, (now - start) / 1000)
+    if (!exploded && seconds >= IMPACT) {
       exploded = true
       audio.playBlitzImpact(origin.row, origin.column, origin.faces.top)
       controller.removeCleared(result.ids)
@@ -75,10 +79,11 @@ function blast(result: NonNullable<ReturnType<Overflow['detonate']>>) {
       hud()
     }
     bursts.forEach(b => b.update(seconds))
-    if (seconds < 1.37) return void requestAnimationFrame(frame)
-    bursts.forEach(b => b.dispose())
-    blasting = false
+    if (seconds < BLAST_DURATION) return
+    for (const burst of bursts) burst.root.visible = false
+    activeBlast = null
   }
+  activeBlast = frame
   frame(start)
 }
 
@@ -117,11 +122,13 @@ el('again').onclick = () => {
   hud()
 }
 controller.initialize()
+view.prepareEffect(blastPool[0].root)
 hud()
 showRulesOnFirstVisit()
 view.start(() => {
   updateEffects()
-  if (!busy || blasting || !view.canRevealSpawn) return
+  if (activeBlast) return activeBlast(performance.now())
+  if (!busy || !view.canRevealSpawn) return
   const result = game.detonate()
   if (result) return blast(result)
   if (!game.spawning || game.empty === SIZE * SIZE) {
@@ -144,6 +151,7 @@ view.start(() => {
 })
 window.addEventListener('beforeunload', () => {
   input.dispose()
+  for (const burst of blastPool) burst.dispose()
   view.dispose()
   audio.dispose()
 })

@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { blastTargets } from './Blast'
 import { Overflow } from './Overflow'
 import { solidFaces } from '../simulation/gameState'
 
@@ -67,4 +68,11 @@ test('combo matches the awarded score and excludes automatic spawns', () => {
   expect(game.flip(0, 'east').points).toBe(300)
   game.spawn()
   expect(game.matchCombo).toBe(1)
+})
+
+test('overlapping blasts shatter each neighbor once, from its closest center', () => {
+  const game = layout([1,1,8], [2,3,8], [2,2,2], [1,2,1], [4,4,1])
+  const blast = game.detonate()!
+  const groups = blastTargets(blast.centers, blast.ids.map(id => game.cubes[id]))
+  expect(groups.map(group => group.map(c => c.id))).toEqual([[3], [2]])
 })

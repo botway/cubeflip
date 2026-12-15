@@ -248,6 +248,10 @@ export class GameView {
     return this.boardRotationSteps * 90
   }
 
+  prepareEffect(group: THREE.Group): void {
+    this.renderer.compile(group, this.camera, this.scene)
+  }
+
   start(onFrame: () => void): void {
     this.previousTime = performance.now()
     this.animationFrame = (time) => {
@@ -314,7 +318,13 @@ export class GameView {
       this.autoViewHeight = Math.max(boardDiagonal / aspect, boardDiagonal * 0.65 + tallestStack * 0.73)
     }
     this.applyCameraFrustum()
-    this.renderer.setSize(this.viewportWidth, this.viewportHeight, false)
+    // setSize writes canvas.width/height, resetting the drawing buffer even on a no-op.
+    const ratio = this.renderer.getPixelRatio()
+    const canvas = this.renderer.domElement
+    if (canvas.width !== Math.floor(this.viewportWidth * ratio)
+      || canvas.height !== Math.floor(this.viewportHeight * ratio)) {
+      this.renderer.setSize(this.viewportWidth, this.viewportHeight, false)
+    }
   }
 
   private applyCameraFrustum(): void {
