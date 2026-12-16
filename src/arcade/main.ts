@@ -1,4 +1,3 @@
-import { bindOutput } from '../audio/output'
 import { BLAST_DURATION, IMPACT, blastTargets, createBlast } from './Blast'
 import { DivineSoundscape } from '../audio/soundscape'
 import { GameController } from '../game/GameController'
@@ -24,7 +23,6 @@ if (glass) view.setToppleSurface(landing => {
   } }
 })
 const audio = new DivineSoundscape()
-bindOutput(audio)
 const controller = new GameController(game, view, audio)
 const rules = el('rules') as HTMLDialogElement
 const end = el('end') as HTMLDialogElement

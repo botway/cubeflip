@@ -435,14 +435,6 @@ function stackArpeggioAccentOffset(): number {
 export class DivineSoundscape {
   private context: AudioContext | null = null
   private readonly dubDelays = new Map<number, DelayNode>()
-  private speakerMode = false
-  private applyProfile?: (speaker: boolean) => void
-
-  setSpeakerMode(speaker: boolean) {
-    this.speakerMode = speaker
-    this.applyProfile?.(speaker)
-  }
-
   private master: GainNode | null = null
   private dryBus: GainNode | null = null
   private delayInput: DelayNode | null = null
@@ -756,7 +748,6 @@ export class DivineSoundscape {
     this.stopDroneCycle(true)
     this.stopDubCycle()
     if (this.context) void this.context.close()
-    this.applyProfile = undefined
     this.dubDelays.clear()
     this.context = null
     this.noiseBuffer = null
@@ -786,47 +777,33 @@ export class DivineSoundscape {
     compressor.connect(master)
 
     const mix = context.createGain()
-    const highpass = context.createBiquadFilter()
-    highpass.type = 'highpass'
-    highpass.frequency.value = 90
-    highpass.Q.value = -3
-    const lowMid = context.createBiquadFilter()
-    lowMid.type = 'peaking'
-    lowMid.frequency.value = 175
-    lowMid.Q.value = .95
-    lowMid.gain.value = -3
-    const full = context.createGain()
-    const speaker = context.createGain()
-    mix.connect(full).connect(compressor)
-    mix.connect(highpass).connect(lowMid).connect(speaker).connect(compressor)
+    // Touch-first devices get the speaker mix. This does not detect headphones.
+    if (window.matchMedia('(pointer: coarse)').matches) {
+      compressor.threshold.value = -20
+      compressor.ratio.value = 6
+      compressor.attack.value = .005
+      const highpass = context.createBiquadFilter()
+      highpass.type = 'highpass'
+      highpass.frequency.value = 90
+      highpass.Q.value = -3
+      const lowMid = context.createBiquadFilter()
+      lowMid.type = 'peaking'
+      lowMid.frequency.value = 175
+      lowMid.Q.value = .95
+      lowMid.gain.value = -3
+      mix.connect(highpass).connect(lowMid).connect(compressor)
 
-    // Unity below the knee, smoothly bounded at ±0.8 for unexpected peaks.
-    const guard = context.createWaveShaper()
-    guard.curve = Float32Array.from({ length: 4097 }, (_, i) => {
-      const x = i / 2048 - 1
-      return Math.abs(x) <= .65 ? x : Math.sign(x) * (.65 + .15 * Math.tanh((Math.abs(x) - .65) / .15))
-    })
-    const direct = context.createGain()
-    const protectedOut = context.createGain()
-    master.connect(direct).connect(context.destination)
-    master.connect(guard).connect(protectedOut).connect(context.destination)
-
-    const profile = (enabled: boolean, initial = false) => {
-      const now = context.currentTime
-      const set = (param: AudioParam, value: number) => {
-        if (initial) param.value = value
-        else param.setTargetAtTime(value, now, .015)
-      }
-      set(full.gain, enabled ? 0 : 1)
-      set(speaker.gain, enabled ? 1 : 0)
-      set(direct.gain, enabled ? 0 : 1)
-      set(protectedOut.gain, enabled ? 1 : 0)
-      set(compressor.threshold, enabled ? -20 : -18)
-      set(compressor.ratio, enabled ? 6 : 5)
-      set(compressor.attack, enabled ? .005 : .012)
+      // Unity below the knee, smoothly bounded at ±0.8 for unexpected peaks.
+      const guard = context.createWaveShaper()
+      guard.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+        const x = i / 2048 - 1
+        return Math.abs(x) <= .65 ? x : Math.sign(x) * (.65 + .15 * Math.tanh((Math.abs(x) - .65) / .15))
+      })
+      master.connect(guard).connect(context.destination)
+    } else {
+      mix.connect(compressor)
+      master.connect(context.destination)
     }
-    profile(this.speakerMode, true)
-    this.applyProfile = profile
 
     const dryBus = context.createGain()
     dryBus.gain.value = 0.42

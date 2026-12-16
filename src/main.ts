@@ -1,4 +1,3 @@
-import { bindOutput } from './audio/output'
 import { DivineSoundscape } from './audio/soundscape'
 import { GameController } from './game/GameController'
 import { InputController } from './input/InputController'
@@ -12,7 +11,6 @@ const loader = requireElement<HTMLDivElement>('#loader')
 const gameShell = requireElement<HTMLElement>('.game-shell')
 const simulation = new CubeFlipGame()
 const soundscape = new DivineSoundscape()
-bindOutput(soundscape)
 const hud = new Hud()
 const view = new GameView(gameElement)
 const controller = new GameController(simulation, view, soundscape, hud)
