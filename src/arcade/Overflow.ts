@@ -1,4 +1,4 @@
-import { CubeFlipGame, isMonochromeStack, solidFaces, type FaceId, type FlipDirection } from '../simulation/gameState'
+import { CubeFlipGame, topBandStartOf, solidFaces, type FaceId, type FlipDirection } from '../simulation/gameState'
 
 export const SIZE = 6
 
@@ -80,7 +80,7 @@ export class Overflow extends CubeFlipGame {
   }
 
   detonate() {
-    const centers = this.cubes.filter(c => c.active && c.height >= 8 && isMonochromeStack(c))
+    const centers = this.cubes.filter(c => c.active && c.height >= 8 && c.height - topBandStartOf(c) >= 8)
     if (!centers.length) return null
     const cleared = this.cubes.filter(c => c.active && inBlast(c.row, c.column, centers))
     let bonus = 0

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { CUBE_SIZE, CUBE_SPACING, FACE_STYLES } from '../render/theme'
-import type { CubeState } from '../simulation/gameState'
+import { exposedColorOf, type CubeState } from '../simulation/gameState'
 
 export const IMPACT = .42
 const spread = .95
@@ -85,7 +85,7 @@ export function createBlast(parent: THREE.Group) {
   return {
     root,
     begin(position: THREE.Vector3, center: CubeState, targets: CubeState[]) {
-      const color = FACE_STYLES[center.faces.top].color
+      const color = FACE_STYLES[exposedColorOf(center)].color
       root.position.set(position.x, .16, position.z)
       rotation = Math.random() * Math.PI * 2
       root.visible = true

@@ -1,3 +1,4 @@
+import { exposedColorOf } from '../simulation/gameState'
 import { BLAST_DURATION, IMPACT, blastTargets, createBlast } from './Blast'
 import { DivineSoundscape } from '../audio/soundscape'
 import { GameController } from '../game/GameController'
@@ -93,7 +94,7 @@ function blast(result: NonNullable<ReturnType<Overflow['detonate']>>) {
     const seconds = Math.min(BLAST_DURATION, (now - start) / 1000)
     if (!exploded && seconds >= IMPACT) {
       exploded = true
-      audio.playBlitzImpact(origin.row, origin.column, origin.faces.top, true)
+      audio.playBlitzImpact(origin.row, origin.column, exposedColorOf(origin), true)
       controller.removeCleared(result.ids)
       gain('Blast +' + format(result.bonus))
       hud()

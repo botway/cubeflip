@@ -1,3 +1,4 @@
+import { Glass } from './Glass'
 import { expect, test } from 'vitest'
 import { blastTargets } from './Blast'
 import { Overflow } from './Overflow'
@@ -76,3 +77,16 @@ test('overlapping blasts shatter each neighbor once, from its closest center', (
   const groups = blastTargets(blast.centers, blast.ids.map(id => game.cubes[id]))
   expect(groups.map(group => group.map(c => c.id))).toEqual([[3], [2]])
 })
+
+for (const Mode of [Overflow, Glass]) {
+  test(Mode.name + ' detonates when seven matching cubes on a different base gain an eighth', () => {
+    const game = new Mode(() => 0)
+    if (game instanceof Glass) game.blocks = new Set([3 * 6 + 3])
+    game.cubes = layout([2,2,2], [2,3,8]).cubes
+    for (const cube of game.cubes) cube.faces = solidFaces(1)
+    expect(game.detonate()).toBeNull()
+    expect(game.resolveCascadeMatches([1])[0].stackHeight).toBe(9)
+    expect(game.detonate()?.centers).toHaveLength(1)
+    if (game instanceof Glass) expect(game.blocks.size).toBe(0)
+  })
+}
