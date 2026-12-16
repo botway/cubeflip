@@ -182,7 +182,10 @@ export class CubeFlipGame {
     this.reset()
   }
 
+  level?: number
+
   reset(): void {
+    this.level = undefined
     this.score = 0
     this.moves = 0
     this.gameOver = false
@@ -232,7 +235,6 @@ export class CubeFlipGame {
     return layers * 100
   }
 
-  protected selectedLevel(_cube: CubeState): number | undefined { return undefined }
 
   flip(cubeId: number, direction: FlipDirection): FlipResult {
     const cube = this.cubes[cubeId]
@@ -256,7 +258,7 @@ export class CubeFlipGame {
       if (cube.height > 1) return this.toppleLargeStack(cube, direction)
       return this.rollLargeCube(cube, direction)
     }
-    const level = this.selectedLevel(cube)
+    const level = this.level
     if (cube.height > 1 || level !== undefined) {
       return this.topple(cube, direction, level)
     }
@@ -410,6 +412,16 @@ export class CubeFlipGame {
       })
     }
 
+    // A landing can complete a tower without absorbing an adjacent band.
+    for (const id of freshLevelByCubeId.keys()) {
+      const tower = this.cubes[id]
+      if (!tower?.active || tower.height < 8) continue
+      const promotion = this.promoteStackIfReady(tower)
+      if (promotion) merges.push({
+        cubeId: id, matchingCubeIds: [], matchingBands: [], points: 0,
+        stackHeight: promotion.sourceHeight, promotion,
+      })
+    }
     return merges
   }
 

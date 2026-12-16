@@ -1,6 +1,6 @@
 # Cube Flip
 
-Cube Flip is a 6×6 stacking puzzle with a procedurally synthesized soundtrack. The main game is available at `/`. The original musical sandbox lives at `/classic/`.
+Cube Flip is an explorative musical space for creating procedurally generated dub-ambient soundscapes through play. Choose a key and scale, then hear notes, arpeggios, and chords evolve as you play. All sound is procedurally generated and synthesized in the browser with the Web Audio API.
 
 Demo: https://botway.github.io/cubeflip/
 
@@ -8,9 +8,9 @@ Demo: https://botway.github.io/cubeflip/
 ## Play
 
 - Swipe a cube in any direction to roll it.
-- Swipe any layer to tip it and everything above it. Match colors at the same height to stack.
-- Topple onto glass to break it. Stack 8 of one color to clear the surrounding tiles.
-- Drag on empty space to rotate the view.
+- Match colors to build stacks; swipe a stack to topple it.
+- Build a stack of 8 matching cubes to create a large chord-generating cube.
+- Drag on empty space or use Q/E to rotate the view.
 - Use the mouse wheel or pinch gesture to zoom.
 
 ## Development

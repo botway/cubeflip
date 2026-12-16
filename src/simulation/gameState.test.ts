@@ -185,6 +185,22 @@ describe('CubeFlipGame move and cascade boundaries', () => {
     expect(game.cubes[3]?.active).toBe(true)
   })
 
+  it('promotes a picked layer landing directly on seven and keeps the big cube playable', () => {
+    const game = gameWithCubes([
+      cube(0, 0, 1, 1, [1, 1, 1, 1, 1, 1, 2]),
+      cube(1, 0, 2, 2, [2, 2, 2, 2, 2, 2]),
+    ])
+    game.level = 7
+    const move = game.flip(0, 'east')
+    expect(move.pivotDirection).toBe('east')
+    const [merge] = game.resolveToppleMatches(move.toppleLandings, [], [0])
+    expect(merge?.promotion?.sourceHeight).toBe(8)
+    expect(game.cubes[1]?.size).toBe(2)
+    const before = game.cubes[1]!.column
+    expect(game.flip(1, 'east').moved).toBe(true)
+    expect(game.cubes[1]!.column).toBe(before + 2)
+  })
+
   it('promotes a monochrome eight-cube stack and pushes footprint blockers aside', () => {
     const game = gameWithCubes([
       cube(0, 0, 0, 2, [2, 2, 2]),

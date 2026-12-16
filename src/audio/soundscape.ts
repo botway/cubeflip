@@ -300,7 +300,7 @@ interface DroneVoice {
   filterLfoDepth: GainNode
   reverbBreathDepth: GainNode
   voiceBreathDepth: GainNode
-  voicePeak: number
+
   lfoDepthBase: number
   stackBreathBase: number
   dryGain: GainNode
@@ -434,6 +434,15 @@ function stackArpeggioAccentOffset(): number {
 
 export class DivineSoundscape {
   private context: AudioContext | null = null
+  private readonly dubDelays = new Map<number, DelayNode>()
+  private speakerMode = false
+  private applyProfile?: (speaker: boolean) => void
+
+  setSpeakerMode(speaker: boolean) {
+    this.speakerMode = speaker
+    this.applyProfile?.(speaker)
+  }
+
   private master: GainNode | null = null
   private dryBus: GainNode | null = null
   private delayInput: DelayNode | null = null
@@ -747,6 +756,8 @@ export class DivineSoundscape {
     this.stopDroneCycle(true)
     this.stopDubCycle()
     if (this.context) void this.context.close()
+    this.applyProfile = undefined
+    this.dubDelays.clear()
     this.context = null
     this.noiseBuffer = null
   }
@@ -763,7 +774,7 @@ export class DivineSoundscape {
 
     const master = context.createGain()
     master.gain.value = 0.38
-    master.connect(context.destination)
+
     this.master = master
 
     const compressor = context.createDynamicsCompressor()
@@ -774,16 +785,59 @@ export class DivineSoundscape {
     compressor.release.value = 0.45
     compressor.connect(master)
 
+    const mix = context.createGain()
+    const highpass = context.createBiquadFilter()
+    highpass.type = 'highpass'
+    highpass.frequency.value = 90
+    highpass.Q.value = -3
+    const lowMid = context.createBiquadFilter()
+    lowMid.type = 'peaking'
+    lowMid.frequency.value = 175
+    lowMid.Q.value = .95
+    lowMid.gain.value = -3
+    const full = context.createGain()
+    const speaker = context.createGain()
+    mix.connect(full).connect(compressor)
+    mix.connect(highpass).connect(lowMid).connect(speaker).connect(compressor)
+
+    // Unity below the knee, smoothly bounded at ±0.8 for unexpected peaks.
+    const guard = context.createWaveShaper()
+    guard.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+      const x = i / 2048 - 1
+      return Math.abs(x) <= .65 ? x : Math.sign(x) * (.65 + .15 * Math.tanh((Math.abs(x) - .65) / .15))
+    })
+    const direct = context.createGain()
+    const protectedOut = context.createGain()
+    master.connect(direct).connect(context.destination)
+    master.connect(guard).connect(protectedOut).connect(context.destination)
+
+    const profile = (enabled: boolean, initial = false) => {
+      const now = context.currentTime
+      const set = (param: AudioParam, value: number) => {
+        if (initial) param.value = value
+        else param.setTargetAtTime(value, now, .015)
+      }
+      set(full.gain, enabled ? 0 : 1)
+      set(speaker.gain, enabled ? 1 : 0)
+      set(direct.gain, enabled ? 0 : 1)
+      set(protectedOut.gain, enabled ? 1 : 0)
+      set(compressor.threshold, enabled ? -20 : -18)
+      set(compressor.ratio, enabled ? 6 : 5)
+      set(compressor.attack, enabled ? .005 : .012)
+    }
+    profile(this.speakerMode, true)
+    this.applyProfile = profile
+
     const dryBus = context.createGain()
     dryBus.gain.value = 0.42
-    dryBus.connect(compressor)
+    dryBus.connect(mix)
     this.dryBus = dryBus
 
     const reverb = context.createConvolver()
     reverb.buffer = this.createImpulse(context, 10, 4.3)
     const reverbGain = context.createGain()
     reverbGain.gain.value = 0.72
-    reverb.connect(reverbGain).connect(compressor)
+    reverb.connect(reverbGain).connect(mix)
     this.reverbInput = reverb
 
     const delay = context.createDelay(2)
@@ -799,7 +853,7 @@ export class DivineSoundscape {
     delay.connect(delayFilter)
     delayFilter.connect(feedback)
     feedback.connect(delay)
-    delayFilter.connect(delayGain).connect(compressor)
+    delayFilter.connect(delayGain).connect(mix)
     delayFilter.connect(reverb)
     this.delayInput = delay
 
@@ -944,21 +998,30 @@ export class DivineSoundscape {
     reverb.gain.value = 0.47
     highpass.connect(reverb).connect(this.reverbInput)
 
-    // Dedicated dark feedback loop so the chord repeats differ from cube tones.
-    const delay = context.createDelay(1.5)
-    delay.delayTime.value = 0.375 + (Math.floor(Math.random() * 3) * 0.125)
-    const delayFilter = context.createBiquadFilter()
-    delayFilter.type = 'lowpass'
-    delayFilter.frequency.value = 850 + Math.random() * 340
-    const feedback = context.createGain()
-    feedback.gain.value = accented ? 0.64 : 0.6
-    const delayGain = context.createGain()
-    delayGain.gain.value = 0.58
+    // Share one feedback loop per rhythmic subdivision and accent type.
+    // Keep the returns independent of the lifetime of any individual chord.
+    const subdivision = Math.floor(Math.random() * 3)
+    const key = subdivision + (accented ? 3 : 0)
+    let delay = this.dubDelays.get(key)
+    if (!delay) {
+      delay = context.createDelay(1.5)
+      delay.delayTime.value = .375 + subdivision * .125
+      const delayFilter = context.createBiquadFilter()
+      delayFilter.type = 'lowpass'
+      delayFilter.frequency.value = 850 + Math.random() * 340
+      const feedback = context.createGain()
+      feedback.gain.value = accented ? .64 : .6
+      const delayGain = context.createGain()
+      delayGain.gain.value = .58
+      const wash = context.createGain()
+      wash.gain.value = .47
+      delay.connect(delayFilter)
+      delayFilter.connect(feedback).connect(delay)
+      delayFilter.connect(delayGain).connect(this.dryBus)
+      delayFilter.connect(wash).connect(this.reverbInput)
+      this.dubDelays.set(key, delay)
+    }
     highpass.connect(delay)
-    delay.connect(delayFilter)
-    delayFilter.connect(feedback).connect(delay)
-    delayFilter.connect(delayGain).connect(this.dryBus)
-    delayFilter.connect(reverb)
 
     const drift = context.createOscillator()
     drift.type = 'sine'
@@ -1058,7 +1121,11 @@ export class DivineSoundscape {
     const filterBase = filterFrequencyBase * character.droneBrightness
     filter.frequency.value = filterBase
     filter.Q.value = character.resonance
-    voiceOutput.connect(filter)
+    // AudioParam inputs add to automation. Multiply breathing by the envelope
+    // and use a separate release so neither can reopen a fading voice.
+    const breath = context.createGain()
+    const release = context.createGain()
+    voiceOutput.connect(breath).connect(release).connect(filter)
 
     const resonatorFrequencyBase = filterFrequencyBase * 0.55
     const resonator = context.createBiquadFilter()
@@ -1093,8 +1160,8 @@ export class DivineSoundscape {
     breathReverbDepth.gain.value = reverbBase * stackBreathBase * character.filterLfoDepth * 0.48
     lfo.connect(breathReverbDepth).connect(reverbWash.gain)
     const voiceBreathDepth = context.createGain()
-    voiceBreathDepth.gain.value = peak * (0.05 + character.filterLfoDepth * 0.12)
-    lfo.connect(voiceBreathDepth).connect(voiceOutput.gain)
+    voiceBreathDepth.gain.value = 0.05 + character.filterLfoDepth * 0.12
+    lfo.connect(voiceBreathDepth).connect(breath.gain)
 
     const sources: Array<OscillatorNode | AudioBufferSourceNode> = []
     const accentGains: Array<{ gain: GainNode; baseGain: number }> = []
@@ -1171,7 +1238,7 @@ export class DivineSoundscape {
     sources.push(noise, pitchDrift)
 
     const voice: DroneVoice = {
-      output: voiceOutput,
+      output: release,
       sources,
       lfo,
       filter,
@@ -1182,7 +1249,6 @@ export class DivineSoundscape {
       filterLfoDepth: lfoDepth,
       reverbBreathDepth: breathReverbDepth,
       voiceBreathDepth,
-      voicePeak: peak,
       lfoDepthBase,
       stackBreathBase,
       dryGain,
@@ -1209,9 +1275,10 @@ export class DivineSoundscape {
     for (const voice of this.droneVoices) {
       if (voice.stopped) continue
       voice.stopped = true
-      voice.output.gain.cancelScheduledValues(now)
-      voice.output.gain.setTargetAtTime(0.0001, now, Math.max(0.01, seconds / 4))
       const stopTime = now + seconds + 0.12
+      voice.output.gain.setTargetAtTime(0, now, seconds / 5)
+      voice.output.gain.setValueAtTime(Math.exp(-5), now + seconds)
+      voice.output.gain.linearRampToValueAtTime(0, stopTime - .01)
       for (const source of voice.sources) source.stop(stopTime)
       voice.lfo.stop(stopTime)
     }
@@ -1260,7 +1327,7 @@ export class DivineSoundscape {
         0.16,
       )
       voice.voiceBreathDepth.gain.setTargetAtTime(
-        voice.voicePeak * (0.05 + this.character.filterLfoDepth * 0.12),
+        0.05 + this.character.filterLfoDepth * 0.12,
         now,
         0.16,
       )

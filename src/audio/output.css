@@ -1,0 +1,18 @@
+.output-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+  color: #e5f8ff;
+  font: 600 14px system-ui, sans-serif;
+}
+.output-control select {
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid #76dbff66;
+  background: #132543;
+}

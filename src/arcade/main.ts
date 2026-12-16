@@ -1,3 +1,4 @@
+import { bindOutput } from '../audio/output'
 import { BLAST_DURATION, IMPACT, blastTargets, createBlast } from './Blast'
 import { DivineSoundscape } from '../audio/soundscape'
 import { GameController } from '../game/GameController'
@@ -23,11 +24,11 @@ if (glass) view.setToppleSurface(landing => {
   } }
 })
 const audio = new DivineSoundscape()
+bindOutput(audio)
 const controller = new GameController(game, view, audio)
 const rules = el('rules') as HTMLDialogElement
 const end = el('end') as HTMLDialogElement
-// Retain the original storage keys for returning players.
-const key = !mode ? 'cubeflip.gravity.best' : glass ? 'cubeflip.glass.best' : 'cubeflip.overflow.v1.best'
+const key = glass ? 'cubeflip.glass.best' : 'cubeflip.overflow.v1.best'
 let best = 0
 try { best = Number(localStorage.getItem(key)) || 0 } catch { /* session only */ }
 let busy = false
@@ -127,7 +128,7 @@ const input = new InputController(view.element, {
 
 el('help').onclick = () => rules.showModal()
 function showRulesOnFirstVisit() {
-  const seenKey = !mode ? 'cubeflip.gravity.has-seen-help' : glass ? 'cubeflip.glass.has-seen-help' : 'cubeflip.blitz.has-seen-help'
+  const seenKey = glass ? 'cubeflip.glass.has-seen-help' : 'cubeflip.blitz.has-seen-help'
   try {
     if (localStorage.getItem(seenKey)) return
     localStorage.setItem(seenKey, 'true')

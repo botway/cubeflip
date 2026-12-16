@@ -1,29 +1,118 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cube Flip</title></head>
-<body>
-<main id="game"></main>
-<header>
-  <div class="brand"><svg viewBox="0 0 40 44" width="38" fill="#60f2d5" aria-hidden="true"><path d="M20 1 39 11 20 21 1 11Z"/><path opacity=".74" d="M1 14 18.5 24V43L1 33Z"/><path opacity=".45" d="M39 14 21.5 24V43L39 33Z"/></svg><div>Cube Flip</div></div>
-  <div class="score"><small>SCORE</small><strong id="score">0</strong><span id="gain"></span></div>
-  <div class="right"><div><small>BEST</small><b id="best">0</b></div><button id="help" aria-label="How to play">?</button></div>
-</header>
-<footer>
-  <section><small>NEXT</small><div id="next"></div></section>
-  <section><small>FREE TILES</small><b id="free"></b><span id="meter"></span></section>
-  <section><small>COMBO</small><b id="combo">×1</b></section>
-</footer>
-<div id="tip" role="status">Swipe a cube to roll · Match colors to stack</div>
-<dialog id="rules">
-<small>CUBE FLIP</small><h2>Keep it Rolling!</h2>
-<p>Swipe any cube to flip it and everything above it. Leave room for the first cube. The rest stack at walls or tip onto obstacles.</p>
-<p>Match colors at the same height to stack. Drop onto glass to smash it for +500!</p>
-<p>Each move adds a cube. Keep a tile open and a move available.</p>
-<p>Earn 100 per absorbed cube. Topple matches pay double. Consecutive scoring turns build up to ×5. Cascades multiply the reward again.</p>
-<p>Stack 8 of one color to detonate. Earn 2,000 plus 100 per cube cleared on the eight surrounding tiles.</p>
-<p>Drag empty space sideways to rotate. Pinch or scroll to zoom.</p>
-<form method="dialog"><button>Play</button></form></dialog>
-<dialog id="end"><small id="reason">NO FREE TILES</small><h2>Cube Flip</h2><strong id="final"></strong><p id="summary"></p><button id="again">Play again</button></dialog>
-<script type="module" src="./src/arcade/main.ts"></script>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1020" />
+    <title>Cube Flip</title>
+    <style>
+      html,body{margin:0;background:#0b1020}
+      #game,.hud{visibility:hidden}
+      #loader{position:fixed;z-index:10;inset:0;display:grid;place-items:center;color:#e9f8ff;background:#0b1020}
+      #loader .loader__title{width:max-content;padding-left:.08em;background:linear-gradient(90deg,#baf3ff,#55cfff 52%,#9c82ff) 0/0% 100% no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:1px rgba(176,229,255,.48);font:800 clamp(2.5rem,10vw,7rem)/1 Inter,system-ui,sans-serif;letter-spacing:.08em;animation:loader-title-fill 700ms cubic-bezier(.2,.8,.2,1) forwards}
+      @keyframes loader-title-fill{to{background-size:100% 100%}}
+    </style>
+  </head>
+  <body>
+    <main class="game-shell">
+      <div id="game" class="game-shell__canvas" aria-label="Cube Flip isometric game board"></div>
+      <div id="loader" class="loader" role="status" aria-label="Loading Cube Flip">
+        <span class="loader__title">CUBEFLIP</span>
+      </div>
+
+      <section class="hud" aria-label="Sound controls">
+        <div class="sound-controls">
+          <label class="key-control" for="key">
+            <span>Key</span>
+            <select id="key" name="key">
+              <option value="c">C</option>
+              <option value="c-sharp">C♯</option>
+              <option value="d" selected>D</option>
+              <option value="d-sharp">D♯</option>
+              <option value="e">E</option>
+              <option value="f">F</option>
+              <option value="f-sharp">F♯</option>
+              <option value="g">G</option>
+              <option value="g-sharp">G♯</option>
+              <option value="a">A</option>
+              <option value="a-sharp">A♯</option>
+              <option value="b">B</option>
+            </select>
+          </label>
+          <label class="scale-control" for="scale">
+            <span>Scale</span>
+            <select id="scale" name="scale">
+              <option value="lydian">Lydian</option>
+              <option value="major">Major</option>
+              <option value="aeolian">Aeolian</option>
+              <option value="dorian">Dorian</option>
+              <option value="major-pentatonic">Major Pentatonic</option>
+              <option value="minor-pentatonic">Minor Pentatonic</option>
+              <option value="mixolydian">Mixolydian</option>
+              <option value="hirajoshi">Hirajōshi</option>
+              <option value="yaman">Raga Yaman</option>
+            </select>
+          </label>
+        </div>
+        <div class="character-control">
+          <button
+            id="sound-character"
+            class="character-control__button"
+            type="button"
+            aria-expanded="false"
+            aria-controls="sound-character-panel"
+          >Sound character</button>
+          <section id="sound-character-panel" class="character-panel" aria-label="Sound character" hidden>
+            <div
+              id="character-pad"
+              class="character-pad"
+              tabindex="0"
+              role="slider"
+              aria-label="Sound character pad"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="25"
+              aria-valuetext="Hearth"
+            >
+              <span class="character-pad__corner character-pad__corner--mist">Mist</span>
+              <span class="character-pad__corner character-pad__corner--halo">Halo</span>
+              <span class="character-pad__corner character-pad__corner--hearth">Hearth</span>
+              <span class="character-pad__corner character-pad__corner--spark">Spark</span>
+              <span id="character-knob" class="character-pad__knob" aria-hidden="true"></span>
+            </div>
+          </section>
+        </div>
+        <div class="hud-actions">
+          <div class="note-control">
+            <button
+              id="note-visibility"
+              class="note-control__button"
+              type="button"
+              aria-pressed="false"
+            >Show notes</button>
+          </div>
+          <button id="help" class="help-button" type="button" aria-label="How to play">?</button>
+        </div>
+      </section>
+
+      <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
+        <div class="help-dialog__content">
+          <h2 id="help-title">How to play</h2>
+          <p>Make meditative dub-ambient soundscapes by playing with the cubes.</p>
+          <ul>
+            <li>Swipe a cube in any direction to roll it.</li>
+            <li>Match cubes of the same color to create stacks.</li>
+            <li>Stacks become chords that play in the background.</li>
+            <li>Stacks of 8 cubes become large cubes that generate dub-techno chords.</li>
+            <li>Swipe any layer of a stack to tip it and everything above it.</li>
+            <li>Drag empty canvas space horizontally or Q/E to rotate the view.</li>
+            <li>Use the scroll wheel or pinch gesture to zoom</li>
+          </ul>
+          <label class="output-control">Audio mix <select id="output-profile"><option value="speaker">Phone speaker</option><option value="full">Full range</option></select></label>
+          <button id="help-close" class="help-dialog__close" type="button">OK</button>
+        </div>
+      </dialog>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
