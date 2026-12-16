@@ -7,6 +7,13 @@ export function inBlast(row: number, column: number, centers: { row: number; col
 }
 
 export class Overflow extends CubeFlipGame {
+  // Without a picked layer, programmatic flips use the original top-color rule.
+  level?: number
+
+  protected override selectedLevel() {
+    return this.level
+  }
+
   declare next: FaceId[]
   declare combo: number
   private declare turnStart: number
@@ -15,6 +22,7 @@ export class Overflow extends CubeFlipGame {
   declare spawning: boolean
 
   override reset() {
+    this.level = undefined
     this.cubes = []
     this.score = this.moves = this.combo = this.turnStart = 0
     this.gameOver = this.spawning = this.toppleBonus = false

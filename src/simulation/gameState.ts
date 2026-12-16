@@ -28,6 +28,7 @@ export interface CubeState {
 }
 
 export interface FlipResult {
+  pivotDirection?: FlipDirection
   cubeId: number
   action: 'roll' | 'topple'
   moved: boolean
@@ -231,6 +232,8 @@ export class CubeFlipGame {
     return layers * 100
   }
 
+  protected selectedLevel(_cube: CubeState): number | undefined { return undefined }
+
   flip(cubeId: number, direction: FlipDirection): FlipResult {
     const cube = this.cubes[cubeId]
     if (!cube || !cube.active || this.gameOver) {
@@ -253,8 +256,9 @@ export class CubeFlipGame {
       if (cube.height > 1) return this.toppleLargeStack(cube, direction)
       return this.rollLargeCube(cube, direction)
     }
-    if (cube.height > 1) {
-      return this.topple(cube, direction)
+    const level = this.selectedLevel(cube)
+    if (cube.height > 1 || level !== undefined) {
+      return this.topple(cube, direction, level)
     }
 
     const offset = DIRECTION_OFFSETS[direction]
@@ -317,9 +321,11 @@ export class CubeFlipGame {
     allowSameMoveMatches = false,
   ): MergeResult[] {
     const ignoredSet = new Set(ignoredCubeIds)
-    const freshLevelByCubeId = new Map(
-      toppleLandings.map((landing) => [landing.targetCubeId, landing.targetLevel]),
-    )
+    // Multiple layers may fold onto one tile. Only pre-existing layers count as support.
+    const freshLevelByCubeId = new Map<number, number>()
+    for (const { targetCubeId, targetLevel } of toppleLandings) {
+      if (!freshLevelByCubeId.has(targetCubeId)) freshLevelByCubeId.set(targetCubeId, targetLevel)
+    }
     const sameMoveSet = new Set([
       ...freshLevelByCubeId.keys(),
       ...sameMoveCubeIds,
@@ -679,7 +685,7 @@ export class CubeFlipGame {
     }
   }
 
-  private topple(cube: CubeState, direction: FlipDirection): FlipResult {
+  private topple(cube: CubeState, direction: FlipDirection, level?: number): FlipResult {
     const height = cube.height
     const offset = DIRECTION_OFFSETS[direction]
     const allLayers = [
@@ -695,7 +701,7 @@ export class CubeFlipGame {
       && allLayers[colorBoundary - 1]?.faces.top === topColor) {
       colorBoundary -= 1
     }
-    const maximumFallingHeight = height - colorBoundary
+    const maximumFallingHeight = height - (level ?? colorBoundary)
     const terrainHeights = new Map<string, number>()
     for (const candidate of this.cubes) {
       if (!candidate.active || candidate.id === cube.id) continue
@@ -706,13 +712,40 @@ export class CubeFlipGame {
         )
       }
     }
+    const cellAt = (step: number) => ({
+      row: cube.row + offset.row * step,
+      column: cube.column + offset.column * step,
+    })
+    const folded: ReturnType<typeof cellAt>[] = []
     let fallingHeight = 0
-    for (let candidateHeight = maximumFallingHeight; candidateHeight > 0; candidateHeight -= 1) {
+    if (level !== undefined) {
+      // Each vertical link left in the tower raises the next pivot one level.
+      // Once the first cube clears its neighbor, the rest can always stack.
+      let step = 1
+      let pivot = level
+      for (let i = 0; i < maximumFallingHeight; i++) {
+        const next = cellAt(step)
+        const { row, column } = next
+        const inside = this.allowsToppleCell(row, column)
+        const support = terrainHeights.get(`${row},${column}`) ?? (this.allowsCell(row, column) ? 0 : 1)
+        // The lead cube needs clearance. Trailing cubes can tip onto a one-level obstacle.
+        const reach = pivot + (step > 1 ? 1 : 0)
+        if (inside && support <= reach) {
+          folded.push(next)
+          step++
+        } else if (step > 1) {
+          folded.push(cellAt(step - 1))
+          pivot++
+        } else break
+      }
+      fallingHeight = folded.length
+    } else for (let candidateHeight = maximumFallingHeight; candidateHeight > 0; candidateHeight -= 1) {
       const hingeHeight = height - candidateHeight
       const canReachEveryCell = Array.from({ length: candidateHeight }, (_, index) => {
         const row = cube.row + offset.row * (index + 1)
         const column = cube.column + offset.column * (index + 1)
-        return this.allowsToppleCell(row, column) && (terrainHeights.get(`${row},${column}`) ?? 0) <= hingeHeight
+        const allowed = this.allowsToppleCell(row, column)
+        return allowed && (terrainHeights.get(`${row},${column}`) ?? 0) <= hingeHeight
       }).every(Boolean)
       if (canReachEveryCell) {
         fallingHeight = candidateHeight
@@ -739,10 +772,9 @@ export class CubeFlipGame {
       }
     }
 
-    const intendedCells = Array.from({ length: fallingHeight }, (_, index) => ({
-      row: cube.row + offset.row * (index + 1),
-      column: cube.column + offset.column * (index + 1),
-    }))
+    const intendedCells = level === undefined
+      ? Array.from({ length: fallingHeight }, (_, index) => cellAt(index + 1))
+      : folded
     const movingLayers = allLayers.slice(retainedHeight)
     const stationaryLayers = allLayers.slice(0, retainedHeight)
     const anchoredCubeIds = [...new Set(intendedCells.flatMap(({ row, column }) => this.cubes.find(
@@ -772,7 +804,11 @@ export class CubeFlipGame {
     movingLayers.forEach((layer, index) => {
       const target = intendedCells[index]
       if (!target || !layer) return
-      const rotatedLayer = {
+      // A folded section rocks back upright, preserving the orientation of its symbols.
+      const sameTile = (other?: typeof target) => other?.row === target.row && other.column === target.column
+      const upright = level !== undefined &&
+        (sameTile(intendedCells[index - 1]) || sameTile(intendedCells[index + 1]))
+      const rotatedLayer = upright ? layer : {
         faces: rotateFaces(layer.faces, direction),
         initialTurns: [...layer.initialTurns, direction],
       }
@@ -836,6 +872,7 @@ export class CubeFlipGame {
       points: 0,
       stackHeight: height,
       toppledCubeIds: landedCubeIds,
+      ...(level === undefined ? {} : { pivotDirection: direction }),
       toppleLandings,
       anchoredCubeIds,
       retainedHeight,

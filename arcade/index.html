@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cubeflip Blitz</title></head>
-<body>
+<body data-mode="arcade">
 <main id="game"></main>
 <header>
   <div class="brand"><svg viewBox="0 0 40 44" width="38" fill="#60f2d5" aria-hidden="true"><path d="M20 1 39 11 20 21 1 11Z"/><path opacity=".74" d="M1 14 18.5 24V43L1 33Z"/><path opacity=".45" d="M39 14 21.5 24V43L39 33Z"/></svg><div><small>CUBEFLIP</small>Blitz</div></div>
@@ -17,7 +17,7 @@
 <div id="tip" role="status">Swipe a cube to roll · Match colors to stack</div>
 <dialog id="rules">
 <small>CUBEFLIP BLITZ</small><h2>Keep it Rolling!</h2>
-<p>Swipe a cube onto an empty tile. Matching sides that touch at the same height stack together. Swipe a tower to topple its top color.</p>
+<p>Swipe any cube to tip it and everything above it. Leave room for the first cube. Match colors at the same height to stack.</p>
 <p>Each move adds a cube. If all 36 tiles stay occupied after matches resolve, the run ends.</p>
 <p>Earn 100 per absorbed cube. Topple matches pay double. Consecutive scoring turns build up to ×5. Cascades multiply the reward again.</p>
 <p>Stack 8 of one color to detonate. Earn 2,000 plus 100 per cube cleared on the eight surrounding tiles.</p>

@@ -11,19 +11,23 @@ import { createScoreEffects } from './ScoreEffects'
 import './style.css'
 
 const el = (id: string) => document.getElementById(id)!
-const glass = document.body.dataset.mode === 'glass' ? new Glass() : null
+const mode = document.body.dataset.mode
+const glass = mode === 'arcade' ? null : new Glass()
 const game = glass ?? new Overflow()
 const view = new GameView(el('game'))
 view.board.fixedSize = SIZE
 if (glass) view.setToppleSurface(landing => {
   if (!glass.blocks.has(landing.row * SIZE + landing.column)) return
-  return { height: GLASS_SIZE, breakSurface: () => glass.breakGlass(landing) }
+  return { height: GLASS_SIZE, breakSurface: () => {
+    if (landing.targetLevel === 0) glass.breakGlass(landing)
+  } }
 })
 const audio = new DivineSoundscape()
 const controller = new GameController(game, view, audio)
 const rules = el('rules') as HTMLDialogElement
 const end = el('end') as HTMLDialogElement
-const key = glass ? 'cubeflip.glass.best' : 'cubeflip.overflow.v1.best'
+// Retain the original storage keys for returning players.
+const key = !mode ? 'cubeflip.gravity.best' : glass ? 'cubeflip.glass.best' : 'cubeflip.overflow.v1.best'
 let best = 0
 try { best = Number(localStorage.getItem(key)) || 0 } catch { /* session only */ }
 let busy = false
@@ -59,10 +63,10 @@ function hud() {
     `<svg viewBox="0 0 40 44" fill="${FACE_STYLES[id].color}"><title>${FACE_STYLES[id].name}</title><path d="M20 1 39 11 20 21 1 11Z"/><path opacity=".8" d="M1 14 18.5 24V43L1 33Z"/><path opacity=".6" d="M39 14 21.5 24V43L39 33Z"/></svg>`
   ).join('')
   if (glass) {
-    if (!busy) el('tip').textContent = glass.tip
+    if (!busy) el('tip').textContent = game.moves < 3 ? 'Swipe any cube · Everything above it tips too' : glass.tip
     return
   }
-  el('tip').textContent = game.moves < 2 ? 'Swipe a cube to roll · Match colors to stack'
+  el('tip').textContent = game.moves < 2 ? 'Swipe any cube · Everything above it tips too'
     : game.empty <= 5 ? 'Make space before the board fills'
     : game.moves < 6 ? 'Swipe a stack to topple it for double points'
     : 'Stack 8 of one color to detonate'
@@ -90,7 +94,7 @@ function blast(result: NonNullable<ReturnType<Overflow['detonate']>>) {
     const seconds = Math.min(BLAST_DURATION, (now - start) / 1000)
     if (!exploded && seconds >= IMPACT) {
       exploded = true
-      audio.playBlitzImpact(origin.row, origin.column, origin.faces.top)
+      audio.playBlitzImpact(origin.row, origin.column, origin.faces.top, true)
       controller.removeCleared(result.ids)
       gain('Blast +' + format(result.bonus))
       hud()
@@ -116,14 +120,14 @@ const input = new InputController(view.element, {
   },
   onUnlockAudio: () => { void audio.unlock() },
   isInputBlocked: () => busy || game.gameOver || controller.isInputBlocked,
-  pickCube: e => view.pickCube(e),
+  pickCube: e => view.pickCube(e, level => { game.level = level }),
   directionForSwipe: (dx, dy) => view.directionForSwipe(dx, dy),
   getTargetZoom: () => view.targetZoom,
 })
 
 el('help').onclick = () => rules.showModal()
 function showRulesOnFirstVisit() {
-  const seenKey = glass ? 'cubeflip.glass.has-seen-help' : 'cubeflip.blitz.has-seen-help'
+  const seenKey = !mode ? 'cubeflip.gravity.has-seen-help' : glass ? 'cubeflip.glass.has-seen-help' : 'cubeflip.blitz.has-seen-help'
   try {
     if (localStorage.getItem(seenKey)) return
     localStorage.setItem(seenKey, 'true')

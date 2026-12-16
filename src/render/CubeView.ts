@@ -1,3 +1,4 @@
+import { LandingEffects } from './LandingEffects'
 import * as THREE from 'three'
 import type {
   CubeState,
@@ -10,6 +11,7 @@ import type {
 } from '../simulation/gameState'
 import { cubeSize, exposedColorOf } from '../simulation/gameState'
 import { BoardView } from './BoardView'
+import { gravityMotion } from './GravityMotion'
 import { CUBE_SIZE, FACE_STYLES, FLIP_ANGLE } from './theme'
 
 export interface PendingMergeAnimation {
@@ -70,6 +72,7 @@ const BREAK_TIME = TOPPLE_TIME + 0.09
 const DROP_TIME = 0.21
 
 interface ToppleAnimation {
+  motion?: ReturnType<typeof gravityMotion>
   layers: Array<{
     impact?: { position: THREE.Vector3; breakSurface: () => void }
     object: THREE.Group
@@ -139,10 +142,11 @@ export class CubeView {
   private readonly faceMaterials: THREE.MeshStandardMaterial[]
   private readonly cubeViews = new Map<number, CubeMeshView>()
   private readonly cubeMeshes: THREE.Mesh[] = []
-  private readonly matchFlashes = new Map<number, number>()
+  private readonly matchGlows: { overlay: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; age: number }[] = []
+  private readonly mergeAxis = new THREE.Vector3()
+  private readonly mergeTilt = new THREE.Quaternion()
   private readonly stackAnimations: StackLayerAnimation[] = []
   private readonly floatingFeedback: FloatingFeedback[] = []
-  private readonly unitScale = new THREE.Vector3(1, 1, 1)
   private readonly identityQuaternion = new THREE.Quaternion()
   private noteFeedbackEnabled = false
   private readonly selector: THREE.Mesh
@@ -229,7 +233,7 @@ export class CubeView {
     for (const view of this.cubeViews.values()) this.board.group.remove(view.group)
     this.cubeViews.clear()
     this.cubeMeshes.length = 0
-    this.matchFlashes.clear()
+    for (const glow of this.matchGlows) glow.overlay.removeFromParent()
     this.clearFloatingFeedback()
     for (const animation of this.stackAnimations) this.board.group.remove(animation.object)
     this.stackAnimations.length = 0
@@ -309,6 +313,7 @@ export class CubeView {
     }
   }
 
+  private landings?: LandingEffects
   toppleSurface?: (landing: ToppleLanding) => { height: number; breakSurface: () => void } | undefined
 
   beginTopple(result: FlipResult): void {
@@ -333,6 +338,7 @@ export class CubeView {
       pivotHeight,
       ...targetPositions.map((position) => position.y),
     ) + 0.2
+    const effects = result.pivotDirection ? (this.landings ??= new LandingEffects(this.board.group)) : undefined
     const layers = fallingMeshes.map((mesh, index) => {
       const landing = result.toppleLandings[index]
       const object = this.createFlyingLayer(mesh.material, sourceSize)
@@ -377,7 +383,9 @@ export class CubeView {
         ? [{ cubeId, view: displacedView, target: this.positionForCube(displacedCube) }]
         : []
     })
+    const motion = effects && layers.length ? gravityMotion(layers, effects.emit) : undefined
     this.toppleAnimation = {
+      motion,
       layers,
       sourceCubeId: result.cubeId,
       toppleLandings: result.toppleLandings.map((landing) => ({ ...landing })),
@@ -385,7 +393,7 @@ export class CubeView {
       spilled: result.spilled,
       displaced,
       elapsed: 0,
-      duration: hasSurface ? BREAK_TIME + DROP_TIME : TOPPLE_TIME,
+      duration: motion?.duration ?? (hasSurface ? BREAK_TIME + DROP_TIME : TOPPLE_TIME),
     }
   }
 
@@ -426,6 +434,8 @@ export class CubeView {
 
     sourceLayers.forEach((source, index) => {
       const object = this.createFlyingLayer(source.material, cube ? cubeSize(cube) : 1)
+      const face = object.children[0]
+      if (face instanceof THREE.Mesh) this.glowLayer(face)
       object.position.copy(source.position)
       object.quaternion.copy(source.quaternion)
       this.board.group.add(object)
@@ -650,8 +660,29 @@ export class CubeView {
   }
 
   flashMatches(cubeId: number, matchingCubeIds: readonly number[]): void {
-    this.matchFlashes.set(cubeId, 0.55)
-    for (const id of matchingCubeIds) this.matchFlashes.set(id, 0.55)
+    for (const id of [cubeId, ...matchingCubeIds]) {
+      this.glowLayer(this.cubeViews.get(id)?.meshes.at(-1))
+    }
+  }
+
+  // A separate overlay keeps the shared face texture and other towers untouched.
+  private glowLayer(mesh?: THREE.Mesh) {
+    if (!mesh || !(mesh.material instanceof THREE.MeshStandardMaterial)) return
+    let glow = this.matchGlows.find(g => g.overlay.parent === mesh)
+      ?? this.matchGlows.find(g => !g.overlay.parent)
+    if (!glow) {
+      const overlay = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      }))
+      glow = { overlay, age: 0 }
+      this.matchGlows.push(glow)
+    }
+    glow.age = 0
+    glow.overlay.geometry = mesh.geometry
+    glow.overlay.material.map = mesh.material.map
+    glow.overlay.material.opacity = 0
+    mesh.add(glow.overlay)
   }
 
   get isInputBlocked(): boolean {
@@ -661,6 +692,7 @@ export class CubeView {
 
   get hasMotion(): boolean {
     return this.toppleAnimation !== null
+      || this.matchGlows.some(g => g.overlay.parent !== null)
       || this.promotionAnimation !== null
       || this.stackAnimations.length > 0
       || [...this.cubeViews.values()].some((view) => view.animation !== null)
@@ -671,6 +703,7 @@ export class CubeView {
   }
 
   update(delta: number): void {
+    this.landings?.update(delta)
     this.updateFloatingFeedback(delta)
     for (const [id, view] of this.cubeViews) {
       if (view.animation) {
@@ -702,15 +735,15 @@ export class CubeView {
         view.group.quaternion.copy(view.targetQuaternion)
       }
 
-      const flashTime = Math.max(0, (this.matchFlashes.get(id) ?? 0) - delta)
-      if (flashTime > 0) {
-        this.matchFlashes.set(id, flashTime)
-        const pulse = 1 + Math.sin(flashTime * 35) * 0.055
-        view.group.scale.setScalar(pulse)
-      } else {
-        this.matchFlashes.delete(id)
-        view.group.scale.lerp(this.unitScale, 0.25)
-      }
+    }
+
+    for (const glow of this.matchGlows) {
+      if (!glow.overlay.parent) continue
+      glow.age += delta
+      const t = Math.min(1, glow.age / .32)
+      // Quick bloom, then a soft tail as each incoming layer locks in.
+      glow.overlay.material.opacity = .35 * Math.sin(Math.PI * Math.sqrt(t)) ** 2
+      if (t === 1) glow.overlay.removeFromParent()
     }
 
     const hadStackAnimations = this.stackAnimations.length > 0
@@ -721,7 +754,10 @@ export class CubeView {
       if (animation.elapsed < 0) continue
 
       const progress = Math.min(1, animation.elapsed / animation.duration)
-      const eased = progress * progress * (3 - 2 * progress)
+      // Leave enough frames for the squash and elastic return at lower refresh rates.
+      const contact = .65
+      const flight = Math.min(1, progress / contact)
+      const eased = flight * flight * (3 - 2 * flight)
       animation.object.position.lerpVectors(
         animation.startPosition,
         animation.targetPosition,
@@ -731,13 +767,37 @@ export class CubeView {
         animation.targetPosition.x - animation.startPosition.x,
         animation.targetPosition.z - animation.startPosition.z,
       )
-      animation.object.position.y += Math.sin(Math.PI * progress) * (0.42 + horizontalDistance * 0.12)
+      // A quick lift and a longer accelerating descent into the stack.
+      const arc = 4 * flight * (1 - flight)
+      animation.object.position.y += arc * (.5 + horizontalDistance * .13)
       animation.object.quaternion.slerpQuaternions(
         animation.startQuaternion,
         animation.targetQuaternion,
         eased,
       )
-      animation.object.scale.setScalar(1 + Math.sin(Math.PI * progress) * 0.045)
+
+      if (flight < 1 && horizontalDistance > 0) {
+        this.mergeAxis.subVectors(animation.targetPosition, animation.startPosition).setY(0).normalize()
+        this.mergeAxis.crossVectors(animation.object.up, this.mergeAxis)
+        // Lead into the jump, then brake and square up before contact.
+        const lean = .105 * Math.sin(2 * Math.PI * flight) * arc
+        animation.object.quaternion.premultiply(this.mergeTilt.setFromAxisAngle(this.mergeAxis, lean))
+      }
+      if (flight === 1 && progress < 1) {
+        const t = (progress - contact) / (1 - contact)
+        // Ease through a broad compression, a smaller stretch, then rest.
+        const squash = 1.35 * (t < .3
+          ? .075 * Math.sin(Math.PI * .5 * t / .3)
+          : t < .7
+            ? .0225 + .0525 * Math.cos(Math.PI * (t - .3) / .4)
+            : -.015 * (1 + Math.cos(Math.PI * (t - .7) / .3)))
+        // Keep the bottom planted even when the cube has rolled onto its side.
+        const up = this.mergeAxis.copy(animation.object.up).applyQuaternion(this.mergeTilt.copy(animation.targetQuaternion).invert())
+        const axis = Math.abs(up.x) > .5 ? 'x' : Math.abs(up.z) > .5 ? 'z' : 'y'
+        animation.object.scale.setScalar(1 + squash / 2)
+        animation.object.scale[axis] = 1 - squash
+        animation.object.position.y -= CUBE_SIZE * squash / 2
+      }
 
       if (progress >= 1) {
         this.board.group.remove(animation.object)
@@ -752,7 +812,7 @@ export class CubeView {
           if (animation.points && targetCube) {
             this.onScore?.(animation.targetPosition, exposedColorOf(targetCube), animation.points)
           }
-          this.matchFlashes.set(animation.targetCubeId, 0.34)
+          this.glowLayer(targetView.meshes.at(-1))
         }
         this.stackAnimations.splice(index, 1)
       }
@@ -814,7 +874,9 @@ export class CubeView {
       const progress = Math.min(1, elapsed / TOPPLE_TIME)
       const unfoldEnd = 0.64
 
-      for (const layer of this.toppleAnimation.layers) {
+      const motion = this.toppleAnimation.motion
+      if (motion) motion.update(previous, elapsed)
+      else for (const layer of this.toppleAnimation.layers) {
         if (progress < unfoldEnd) {
           const unfold = progress / unfoldEnd
           const eased = unfold * unfold * (3 - 2 * unfold)
@@ -849,7 +911,7 @@ export class CubeView {
         displaced.view.group.position.y += Math.sin(Math.PI * progress) * 0.16
       }
 
-      if (elapsed >= BREAK_TIME && previous < BREAK_TIME) {
+      if (!motion && elapsed >= BREAK_TIME && previous < BREAK_TIME) {
         for (const layer of this.toppleAnimation.layers) layer.impact?.breakSurface()
       }
       if (elapsed >= this.toppleAnimation.duration) {
@@ -868,6 +930,8 @@ export class CubeView {
   }
 
   dispose(): void {
+    for (const glow of this.matchGlows) glow.overlay.material.dispose()
+    this.landings?.dispose()
     this.rebuildAll([])
     this.cubeGeometry.dispose()
     this.edgeGeometry.dispose()
@@ -925,6 +989,7 @@ export class CubeView {
     mesh.castShadow = true
     mesh.receiveShadow = true
     mesh.userData.cubeId = cubeId
+    mesh.userData.level = level
     mesh.name = `Tower ${cubeId + 1}, layer ${level + 1}`
     view.group.add(mesh)
     view.meshes.push(mesh)
@@ -976,7 +1041,6 @@ export class CubeView {
       if (meshIndex >= 0) this.cubeMeshes.splice(meshIndex, 1)
     }
     this.cubeViews.delete(cubeId)
-    this.matchFlashes.delete(cubeId)
   }
 
   private createFlyingLayer(

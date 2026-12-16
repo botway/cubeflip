@@ -569,7 +569,7 @@ export class DivineSoundscape {
     })
   }
 
-  playBlitzImpact(row: number, column: number, color: FaceId): void {
+  playBlitzImpact(row: number, column: number, color: FaceId, shatter = false): void {
     void this.withContext(context => {
       if (!this.dryBus) return
       const time = context.currentTime + 0.008
@@ -582,30 +582,57 @@ export class DivineSoundscape {
       while (bass < 45) bass *= 2
       const sub = context.createOscillator()
       const envelope = context.createGain()
-      sub.frequency.setValueAtTime(bass * 3, time)
+      const bassDecay = shatter ? 1.7 : .85
+      sub.frequency.setValueAtTime(bass * (shatter ? 4 : 3), time)
       sub.frequency.exponentialRampToValueAtTime(bass, time + .105)
       envelope.gain.setValueAtTime(.0001, time)
-      envelope.gain.exponentialRampToValueAtTime(.22, time + .012)
-      envelope.gain.exponentialRampToValueAtTime(.0001, time + .85)
+      envelope.gain.exponentialRampToValueAtTime(shatter ? .28 : .22, time + (shatter ? .006 : .012))
+      envelope.gain.exponentialRampToValueAtTime(.0001, time + bassDecay)
       sub.connect(envelope).connect(this.dryBus)
       sub.start(time)
-      sub.stop(time + .86)
+      sub.stop(time + bassDecay + .01)
 
-      // A soft chord under a stereo cascade of bell tones.
-      const bell = (frequency: number, start: number, peak: number, pan: number, duration: number) => {
+      // Stretch the resonance and scatter timing while keeping the crack sharp.
+      const stretch = shatter ? 2 : 1
+      const bell = (frequency: number, start: number, peak: number, pan: number, duration: number, attack = .018) => {
         const voice = context.createOscillator()
         const gain = context.createGain()
         const stereo = context.createStereoPanner()
         stereo.pan.value = pan
         voice.frequency.value = frequency
         gain.gain.setValueAtTime(.0001, start)
-        gain.gain.exponentialRampToValueAtTime(peak, start + .018)
-        gain.gain.exponentialRampToValueAtTime(.0001, start + duration)
+        gain.gain.exponentialRampToValueAtTime(peak, start + attack)
+        gain.gain.exponentialRampToValueAtTime(.0001, start + duration * stretch)
         voice.connect(gain).connect(stereo)
         stereo.connect(this.dryBus!)
         if (this.reverbInput) stereo.connect(this.reverbInput)
         voice.start(start)
-        voice.stop(start + duration + .01)
+        voice.stop(start + duration * stretch + .01)
+      }
+      if (shatter) {
+        // A broad, low glass strike with the same fracture modes as ordinary glass.
+        const root = tileToneAt(row, column).frequency
+        const body = root * 2 ** Math.ceil(Math.log2(260 / root))
+        const center = (column - 2.5) * .1
+        bell(body / 2, time + .009, .13, 0, .66, .005)
+        bell(body, time, .175, center, 1.15, .003)
+        bell(body * 2, time, .095, center, .68, .002)
+        bell(body * 2.71, time, .09, center - .15, .15, .001)
+        bell(body * 4.18, time + .004, .064, center + .15, .11, .001)
+        bell(body * 7.13, time + .008, .041, center, .075, .001)
+
+        // Fragments scatter quickly, then thin out into the local chord.
+        const delays = [.009, .014, .022, .028, .042, .049, .066, .089, .116, .151, .208, .285]
+        delays.forEach((delay, i) => {
+          const note = tones[(i + color) % tones.length]!.frequency
+          const pitch = note * 2 ** Math.ceil(Math.log2(680 / note))
+          const octave = i < 8 && i % 3 !== 0 ? 2 : 1
+          const spread = (i % 2 ? 1 : -1) * (.22 + .06 * i)
+          const detune = 1 + .006 * Math.sin(i * 5 + color)
+          bell(pitch * octave * detune, time + delay * stretch, .06 / (1 + i * .12),
+            spread, i < 8 ? .22 + .07 * (i % 4) : 1.25, .002)
+        })
+        return
       }
       tones.forEach((tone, index) => {
         bell(tone.frequency, time, .095, index % 2 ? .25 : -.25, 2.8)

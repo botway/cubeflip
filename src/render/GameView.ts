@@ -199,7 +199,7 @@ export class GameView {
     this.cubeView.flashMatches(cubeId, matchingCubeIds)
   }
 
-  pickCube(event: PointerEvent): number | null {
+  pickCube(event: PointerEvent, onLayer?: (level: number) => void): number | null {
     const bounds = this.renderer.domElement.getBoundingClientRect()
     const pointer = new THREE.Vector2(
       ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
@@ -208,6 +208,7 @@ export class GameView {
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(pointer, this.camera)
     const hit = raycaster.intersectObjects(this.cubeView.meshes, false)[0]
+    if (hit) onLayer?.(hit.object.userData.level ?? 0)
     return typeof hit?.object.userData.cubeId === 'number' ? hit.object.userData.cubeId : null
   }
 

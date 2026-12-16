@@ -1,4 +1,6 @@
-# Cube Flip
+# Cube Flip Classic
+
+This document covers the musical sandbox at `/classic/`. See the [README](../README.md) for the main stacking game.
 
 A calm, endless, isometric 3D puzzle instrument. The player rolls cubes and topples stacks across a growing grid, building colored towers while every position acts as a note in a selected musical scale (default D Lydian).
 

@@ -169,7 +169,11 @@ export class GameController {
         const landedCube = this.simulation.cubes[targetCubeId]
         return { row, column, color: landedCube ? exposedColorOf(landedCube) : sourceColor }
       })
-      this.soundscape.playTopple(sourceTile, destinations, sourceColor)
+      if (result.pivotDirection && result.stackHeight === 1) {
+        this.soundscape.playMove(sourceTile, destinations[0]!, sourceColor)
+      } else {
+        this.soundscape.playTopple(sourceTile, destinations, sourceColor)
+      }
       this.view.beginTopple(result)
       return
     }
