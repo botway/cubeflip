@@ -223,7 +223,7 @@ export class Drill {
     }))
   }
 
-  flipWave(turn: { seeds: Piece[]; drops: Piece[] }) {
+  matchWave(turn: { seeds: Piece[]; drops: Piece[] }) {
     return this.wave(turn.seeds, turn.drops, 2)
   }
 

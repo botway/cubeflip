@@ -539,6 +539,42 @@ export class DivineSoundscape {
     ))
   }
 
+  playTapMatch(row: number, column: number, size: number, withImpact: boolean): void {
+    void this.withContext(context => {
+      if (!this.dryBus) return
+      const start = context.currentTime + .008
+      const root = tileToneAt(row, column).frequency
+      const octave = 2 ** Math.ceil(Math.log2(300 / root))
+      const patterns = [[0, 1, 2, 4, 3, 5], [0, 2, 1, 3, 5, 4], [0, 3, 2, 1, 4, 3], [0, 1, 3, 2, 4, 5]]
+      const pattern = patterns[Math.floor(Math.random() * patterns.length)]!
+      const count = Math.min(size + 1, pattern.length)
+      const step = .041 + Math.random() * .012
+      for (let i = 0; i < count; i++) {
+        const at = start + i * step
+        const note = stackArpeggioToneAt(row, column, pattern[i]!).frequency * octave
+        const pan = context.createStereoPanner()
+        pan.pan.value = Math.max(-.8, Math.min(.8, (column - 2) * .14 + (Math.random() - .5) * .46))
+        pan.connect(this.dryBus)
+        if (this.reverbInput) pan.connect(this.reverbInput)
+        const peak = (withImpact ? .063 : .12) * .82 ** i
+        // A short, slightly inharmonic glint above each ringing chord tone.
+        const strike = (hz: number, gain: number, decay: number) => {
+          const voice = context.createOscillator()
+          const envelope = context.createGain()
+          voice.frequency.value = hz
+          envelope.gain.setValueAtTime(.0001, at)
+          envelope.gain.exponentialRampToValueAtTime(gain, at + .003)
+          envelope.gain.exponentialRampToValueAtTime(.0001, at + decay)
+          voice.connect(envelope).connect(pan)
+          voice.start(at)
+          voice.stop(at + decay + .01)
+        }
+        strike(note, peak, i === count - 1 ? .86 : .52)
+        strike(note * (2.68 + Math.random() * .08), peak * .26, .105)
+      }
+    })
+  }
+
   playGlassBreak(row: number, column: number, index: number): void {
     void this.withContext(context => {
       if (!this.dryBus) return

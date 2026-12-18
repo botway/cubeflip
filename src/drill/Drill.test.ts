@@ -442,11 +442,21 @@ test('a tap can create a power and prevent game over when no flip is available',
   expect(game.tap(anchor)?.created.get(anchor)).toBe('cross')
 })
 
-test('a flip blasts a pair while automatic waves still require three', () => {
+test('a flip blasts a pair while column rises still require three', () => {
   const game = board([0,2],[1],[3,2])
   const turn = game.flip({cell:0,level:1},'east')!
   expect(game.wave(turn.seeds,turn.drops)).toBeNull()
-  const wave = game.flipWave(turn)!
+  const wave = game.matchWave(turn)!
   expect(wave.cleared).toEqual(new Set([turn.piece,game.columns[2][1]]))
   expect(wave.created.size).toBe(0)
+})
+
+test('a falling pair blasts on the second wave and scores a combo', () => {
+  const game = board([0,1,2],[3,1,2])
+  const first = game.tap(game.columns[0][1])!
+  const settled = game.collapse(first,1,1)
+  const cascade = game.matchWave(settled)!
+  expect(cascade.cleared.size).toBe(2)
+  game.collapse(cascade,2,1)
+  expect(game.score).toBe(600)
 })

@@ -102,7 +102,7 @@ async function play(piece: Piece, dir: FlipDirection) {
   await mine.settle(piece, turn.shattered)
   if (turn.shattered) gain('Glass +500')
   await resolveImpacts(turn)
-  await resolveTurn(game.flipWave(turn))
+  await resolveTurn(game.matchWave(turn))
 }
 
 async function tap(piece: Piece) {
@@ -113,10 +113,13 @@ async function tap(piece: Piece) {
     busy = false
     return
   }
-  await resolveTurn(wave)
+  const spot = game.positions().get(piece)!
+  audio.playTapMatch(row(spot.cell), col(spot.cell), wave.cleared.size + wave.created.size,
+    [...wave.cleared].some(p => p.power))
+  await resolveTurn(wave, true)
 }
 
-async function resolveTurn(wave: ReturnType<Drill['wave']>) {
+async function resolveTurn(wave: ReturnType<Drill['wave']>, tapped = false) {
   let chain = 0
   while (true) {
     if (!wave) {
@@ -136,7 +139,7 @@ async function resolveTurn(wave: ReturnType<Drill['wave']>) {
     const spot = game.positions().get(first)!
     const colors = [...wave.cleared].slice(0,6).map(p => p.color)
     if ([...wave.cleared].some(p => p.power)) audio.playBlitzImpact(row(spot.cell),col(spot.cell),first.color,true)
-    else audio.playStackArpeggio(row(spot.cell),col(spot.cell),0,colors.length,colors,'down')
+    else if (!tapped || chain > 1) audio.playStackArpeggio(row(spot.cell),col(spot.cell),0,colors.length,colors,'down')
     await mine.blast(wave.cleared)
     const previous = game.score
     const settled = game.collapse(wave,chain, survival ? 1 : undefined)
@@ -145,7 +148,7 @@ async function resolveTurn(wave: ReturnType<Drill['wave']>) {
     hud(chain)
     await mine.settle()
     await resolveImpacts(settled)
-    wave = game.wave(settled.seeds, settled.drops)
+    wave = game.matchWave(settled)
   }
   if (!(survival && game.atCeiling)) game.addGlass()
   hud(chain || 1)
