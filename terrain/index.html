@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cubeflip Terrain</title></head>
+<body data-mode="terrain">
+<main id="game"></main>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 44" width="38" fill="#60f2d5" aria-hidden="true"><path d="M20 1 39 11 20 21 1 11Z"/><path opacity=".74" d="M1 14 18.5 24V43L1 33Z"/><path opacity=".45" d="M39 14 21.5 24V43L39 33Z"/></svg><div><small>CUBEFLIP</small>Terrain</div></div>
+  <div class="score"><small>SCORE</small><strong id="score">0</strong><span id="gain"></span></div>
+  <div class="right"><div><small>BEST</small><b id="best">0</b></div><button id="help" aria-label="How to play">?</button></div>
+</header>
+<footer>
+  <section><small>NEXT</small><div id="next"></div></section>
+  <section><small>MOVABLE</small><b id="free"></b></section>
+  <section><small>COMBO</small><b id="combo">×1</b></section>
+</footer>
+<div id="tip" role="status">Swipe a cube to roll · Match colors to stack</div>
+<dialog id="rules">
+<small>CUBEFLIP TERRAIN</small><h2>Towers & glass</h2>
+<p>Swipe to roll or topple a stack. Match colors at the same height.</p>
+<p>New cubes fill low spots, then build upward. Keep at least one move open.</p>
+<p>Stack 8 of one color to blast nearby cubes.</p>
+<p>Topple onto glass to unlock the stack below.</p>
+<p>Drag to rotate. Pinch or scroll to zoom.</p>
+<form method="dialog"><button>Play</button><button id="reroll" style="background:transparent;color:var(--mint)">New layout</button></form></dialog>
+<dialog id="end"><small id="reason">NO MOVES LEFT</small><h2>Cubeflip Terrain</h2><strong id="final"></strong><p id="summary"></p><button id="again">Play again</button></dialog>
+<script type="module" src="../src/arcade/main.ts"></script>
+</body></html>

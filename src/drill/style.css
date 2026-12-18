@@ -1,0 +1,23 @@
+#strata {display:flex;gap:3px;justify-content:center;margin-top:4px}
+#strata i {width:12px;height:4px;border-radius:4px;background:#ffffff27}
+#strata .dug {background:var(--mint);box-shadow:0 0 7px #60f2d578}
+#restart {background:none;color:var(--mint)}
+#gain {font-size:14px}
+#tip {bottom:120px}
+
+#combo-pop {
+  position:fixed;
+  inset:max(98px, 14vh, calc(env(safe-area-inset-top) + 82px)) auto auto 50%;
+  z-index:3;
+  --tone:var(--mint);
+}
+#combo-pop b { opacity:0; font-size:clamp(26px,4.5vmin,42px) }
+@media(max-height:620px) and (min-width:650px) {
+  #combo-pop { top:10vh }
+}
+
+#depth.danger {color:#ff858e}
+#depth.danger + #strata .dug {background:#ff858e;box-shadow:0 0 7px #ff858e70}
+@media(max-height:620px) and (max-width:649px) {
+  #tip {display:block;bottom:80px;font-size:12px}
+}

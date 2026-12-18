@@ -12,7 +12,7 @@ import type {
 import { cubeSize, exposedColorOf } from '../simulation/gameState'
 import { BoardView } from './BoardView'
 import { gravityMotion } from './GravityMotion'
-import { CUBE_SIZE, FACE_STYLES, FLIP_ANGLE } from './theme'
+import { CUBE_SIZE, LAYER_SPACING, FACE_STYLES, FLIP_ANGLE } from './theme'
 
 export interface PendingMergeAnimation {
   points: number
@@ -46,6 +46,7 @@ interface CubeMeshView {
   pendingMerge: PendingMergeAnimation | null
   animation: {
     kind: 'roll' | 'spawn'
+    newLayer?: THREE.Object3D[]
     fromPosition: THREE.Vector3
     fromQuaternion: THREE.Quaternion
     elapsed: number
@@ -139,7 +140,7 @@ export class CubeView {
     transparent: true,
     opacity: 0.92,
   })
-  private readonly faceMaterials: THREE.MeshStandardMaterial[]
+  readonly faceMaterials: THREE.MeshStandardMaterial[]
   private readonly cubeViews = new Map<number, CubeMeshView>()
   private readonly cubeMeshes: THREE.Mesh[] = []
   private readonly matchGlows: { overlay: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; age: number }[] = []
@@ -403,7 +404,7 @@ export class CubeView {
     const view = this.cubeViews.get(cubeId)
     if (!view) return { existingHeight: 0, sourceLayerCount: 0 }
     const cube = this.cubes[cubeId]
-    const layerSpacing = cube ? this.layerSpacingFor(cube) : CUBE_SIZE + 0.035
+    const layerSpacing = cube ? this.layerSpacingFor(cube) : LAYER_SPACING
     // Preserve this before adding visual placeholder layers below. The caller
     // uses it to select the first incoming arpeggio tone and its stack color.
     const existingHeight = view.meshes.length
@@ -468,12 +469,22 @@ export class CubeView {
   beginSpawn(cubeId: number): void {
     const cube = this.cubes[cubeId]
     if (!cube?.active) return
-    const view = this.createCubeView(cube)
+    const existing = cube.height > 1 ? this.cubeViews.get(cubeId) : undefined
+    const view = existing ?? this.createCubeView(cube)
     const fromPosition = view.targetPosition.clone()
-    fromPosition.y = -0.42
+    let newLayer: THREE.Object3D[] | undefined
+    if (existing) {
+      const first = view.group.children.length
+      this.addCubeLayer(view, cubeId, cube.height - 1)
+      newLayer = view.group.children.slice(first)
+      for (const piece of newLayer) piece.scale.setScalar(0)
+    } else {
+      fromPosition.y = -0.42
+    }
     view.group.position.copy(fromPosition)
     view.animation = {
       kind: 'spawn',
+      newLayer,
       fromPosition,
       fromQuaternion: view.targetQuaternion.clone(),
       elapsed: 0,
@@ -711,7 +722,11 @@ export class CubeView {
         const progress = Math.min(1, view.animation.elapsed / view.animation.duration)
         const eased = progress * progress * (3 - 2 * progress)
         view.group.position.lerpVectors(view.animation.fromPosition, view.targetPosition, eased)
-        view.group.position.y += Math.sin(Math.PI * eased) * 0.18
+        if (view.animation.newLayer) {
+          for (const piece of view.animation.newLayer) piece.scale.setScalar(eased)
+        } else {
+          view.group.position.y += Math.sin(Math.PI * eased) * 0.18
+        }
         view.group.quaternion.slerpQuaternions(
           view.animation.fromQuaternion,
           view.targetQuaternion,
@@ -978,7 +993,7 @@ export class CubeView {
   }
 
   private addCubeLayer(view: CubeMeshView, cubeId: number, level: number): void {
-    const worldVerticalOffset = new THREE.Vector3(0, level * (CUBE_SIZE + 0.035), 0)
+    const worldVerticalOffset = new THREE.Vector3(0, level * (LAYER_SPACING), 0)
     const localOffset = worldVerticalOffset.applyQuaternion(view.targetQuaternion.clone().invert())
     const localQuaternion = view.targetQuaternion.clone().invert().multiply(
       this.layerQuaternionFor(cubeId, level),
@@ -1095,7 +1110,7 @@ export class CubeView {
 
   private layerSpacingFor(cube: CubeState): number {
     const size = cubeSize(cube)
-    return size === 1 ? CUBE_SIZE + 0.035 : CUBE_SIZE + (size - 1) * 1.18
+    return size === 1 ? LAYER_SPACING : CUBE_SIZE + (size - 1) * 1.18
   }
 
   private rotationFor(direction: FlipDirection): THREE.Quaternion {

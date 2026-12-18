@@ -15,6 +15,7 @@ import {
   type StackMergeStart,
 } from './CubeView'
 import {
+  CAMERA_HEIGHT,
   CUBE_SPACING,
   MAX_USER_ZOOM,
   MIN_USER_ZOOM,
@@ -57,7 +58,7 @@ export class GameView {
     this.scene.fog = new THREE.Fog('#0b1020', 13, 900)
 
     this.camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 5000)
-    this.camera.position.set(7.5, 9, 7.5)
+    this.camera.position.set(7.5, CAMERA_HEIGHT, 7.5)
     this.camera.lookAt(0, 0, 0)
     this.cameraRadius = Math.hypot(this.camera.position.x, this.camera.position.z)
     this.cameraAngle = Math.atan2(this.camera.position.z, this.camera.position.x)
@@ -199,7 +200,9 @@ export class GameView {
     this.cubeView.flashMatches(cubeId, matchingCubeIds)
   }
 
-  pickCube(event: PointerEvent, onLayer?: (level: number) => void): number | null {
+  get faceMaterials() { return this.cubeView.faceMaterials }
+
+  pickObjects(event: PointerEvent, objects: THREE.Object3D[]) {
     const bounds = this.renderer.domElement.getBoundingClientRect()
     const pointer = new THREE.Vector2(
       ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
@@ -207,7 +210,11 @@ export class GameView {
     )
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(pointer, this.camera)
-    const hit = raycaster.intersectObjects(this.cubeView.meshes, false)[0]
+    return raycaster.intersectObjects(objects, false)[0]
+  }
+
+  pickCube(event: PointerEvent, onLayer?: (level: number) => void): number | null {
+    const hit = this.pickObjects(event, this.cubeView.meshes)
     if (hit) onLayer?.(hit.object.userData.level ?? 0)
     return typeof hit?.object.userData.cubeId === 'number' ? hit.object.userData.cubeId : null
   }
@@ -297,6 +304,14 @@ export class GameView {
     this.renderer.setAnimationLoop(document.hidden ? null : this.animationFrame)
   }
 
+  private contentHeight = 1
+
+  frameContent(height: number, snap = false) {
+    this.contentHeight = height
+    this.resize(this.cubeViewState)
+    if (snap) this.cameraFocus.copy(this.targetCameraFocus)
+  }
+
   private resize(cubes: readonly CubeState[]): void {
     this.cubeViewState = cubes
     this.viewportWidth = this.element.clientWidth
@@ -304,7 +319,7 @@ export class GameView {
     const aspect = this.viewportWidth / Math.max(this.viewportHeight, 1)
     const tallestStack = cubes.reduce(
       (tallest, cube) => cube.active ? Math.max(tallest, cube.height, cube.size ?? 1) : tallest,
-      1,
+      this.contentHeight,
     )
     const stackAllowance = Math.max(0, tallestStack - 2) * 0.72
     const baseViewHeight = aspect < 0.8 ? 10.8 : this.viewportWidth < 640 ? 7.7 : 7
@@ -361,7 +376,7 @@ export class GameView {
     }
     this.camera.position.x = this.cameraFocus.x + Math.cos(this.cameraAngle) * this.cameraRadius
     this.camera.position.z = this.cameraFocus.z + Math.sin(this.cameraAngle) * this.cameraRadius
-    if (this.board.fixedSize) this.camera.position.y = 9 + this.cameraFocus.y
+    if (this.board.fixedSize) this.camera.position.y = CAMERA_HEIGHT + this.cameraFocus.y
     this.camera.lookAt(this.cameraFocus)
     this.board.coverVisibleFloor(
       this.cameraFocus,

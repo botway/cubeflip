@@ -68,15 +68,19 @@ export class Overflow extends CubeFlipGame {
       !occupied.has(i) && this.allowsCell(Math.floor(i / SIZE), i % SIZE))
   }
 
-  spawn() {
-    const free = this.freeCells()
-    if (!free.length) return null
+  protected drawColor() {
     this.spawning = true
     this.cascade = 1
-    const cell = free[Math.floor(this.random() * free.length)]
     const color = this.next.shift()!
     this.next.push(this.color())
-    return this.reuseInactiveCube(solidFaces(color), [], Math.floor(cell / SIZE), cell % SIZE).id
+    return color
+  }
+
+  spawn(): number | null {
+    const free = this.freeCells()
+    if (!free.length) return null
+    const cell = free[Math.floor(this.random() * free.length)]
+    return this.reuseInactiveCube(solidFaces(this.drawColor()), [], Math.floor(cell / SIZE), cell % SIZE).id
   }
 
   detonate() {

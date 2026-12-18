@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { BOARD_SIZE } from '../simulation/gameState'
 import { cubeSize, type CubeState } from '../simulation/gameState'
 import { tileToneAt } from '../audio/soundscape'
-import { CUBE_SPACING } from './theme'
+import { CUBE_SPACING, TILE_SIZE } from './theme'
 
 export interface BoardBounds {
   minRow: number
@@ -18,7 +18,7 @@ export class BoardView {
 
   private readonly boardWidth = BOARD_SIZE * CUBE_SPACING + 0.48
   private readonly boardBase: THREE.Mesh
-  private readonly cellGeometry = new THREE.BoxGeometry(0.98, 0.08, 0.98)
+  private readonly cellGeometry = new THREE.BoxGeometry(TILE_SIZE, 0.08, TILE_SIZE)
   private readonly tileMaterials = new Map<number, THREE.MeshStandardMaterial>()
   private readonly tileMeshes = new Map<number, THREE.InstancedMesh>()
   private readonly tileCounts = new Map<number, number>()

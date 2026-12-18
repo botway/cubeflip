@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cubeflip Drill</title></head>
+<body data-mode="drill">
+<main id="game"></main>
+<div class="reward" id="combo-pop" role="status"><b></b></div>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 44" width="38" fill="#60f2d5" aria-hidden="true"><path d="M20 1 39 11 20 21 1 11Z"/><path opacity=".74" d="M1 14 18.5 24V43L1 33Z"/><path opacity=".45" d="M39 14 21.5 24V43L39 33Z"/></svg><div><small>CUBEFLIP</small>Drill</div></div>
+  <div class="score"><small>SCORE</small><strong id="score">0</strong><span id="gain"></span></div>
+  <div class="right"><div><small>BEST</small><b id="best">0</b></div><button id="help" aria-label="How to play">?</button></div>
+</header>
+<footer>
+  <section><small id="stage-label">STAGE</small><b id="stage">1</b></section>
+  <section><small id="floor-label">FLOOR</small><b id="depth">0 / 6</b><div id="strata"></div></section>
+  <section><small>COMBO</small><b id="combo">×1</b></section>
+</footer>
+<div id="tip" role="status">Swipe to flip · Blast through 6 floor tiles</div>
+<dialog id="rules">
+<small>CUBEFLIP DRILL</small><h2 id="rules-title">Break through</h2>
+<p id="objective">Flip across, down, or up one step. Blast through 6 different floor tiles. The column you flip from rises.</p>
+<p>Connect 3 matching faces, including above or below. Falling cubes can start chains.</p>
+<p>4 makes a cross blast. 5+ makes a bomb. Drop it, drop a cube onto it, or match it. Blasts also trigger nearby powers.</p>
+<p><span id="glass-frequency"></span> Drop onto it or hit it with a power-up. Drag outside to rotate.</p>
+<form method="dialog"><button>Play</button><button id="restart">New run</button></form></dialog>
+<dialog id="end"><small id="reason"></small><h2 id="result"></h2><strong id="final"></strong><p id="summary"></p><button id="again"></button></dialog>
+<script type="module" src="../src/drill/main.ts"></script>
+</body></html>

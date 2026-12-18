@@ -236,9 +236,15 @@ export class CubeFlipGame {
   }
 
 
+  protected collisionHeight(cube: CubeState) {
+    return cube.height + (this.isCovered(cube) ? 1 : 0)
+  }
+
+  protected isCovered(_cube: CubeState): boolean { return false }
+
   flip(cubeId: number, direction: FlipDirection): FlipResult {
     const cube = this.cubes[cubeId]
-    if (!cube || !cube.active || this.gameOver) {
+    if (!cube || !cube.active || this.gameOver || this.isCovered(cube)) {
       return {
         cubeId,
         action: 'roll',
@@ -720,7 +726,7 @@ export class CubeFlipGame {
       for (const cell of this.footprintCells(candidate.row, candidate.column, cubeSize(candidate))) {
         terrainHeights.set(
           `${cell.row},${cell.column}`,
-          cubeSize(candidate) > 1 ? Number.MAX_SAFE_INTEGER : candidate.height,
+          cubeSize(candidate) > 1 ? Number.MAX_SAFE_INTEGER : this.collisionHeight(candidate),
         )
       }
     }
@@ -929,9 +935,10 @@ export class CubeFlipGame {
   }
 
   private neighborsOf(cube: CubeState): CubeState[] {
+    if (this.isCovered(cube)) return []
     return this.cubes.filter((candidate) => {
       if (!candidate.active) return false
-      return candidate.id !== cube.id && this.footprintsTouch(cube, candidate)
+      return !this.isCovered(candidate) && candidate.id !== cube.id && this.footprintsTouch(cube, candidate)
     })
   }
 

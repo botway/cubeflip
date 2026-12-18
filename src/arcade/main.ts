@@ -1,33 +1,36 @@
+import { Terrain } from './Terrain'
 import { exposedColorOf } from '../simulation/gameState'
 import { BLAST_DURATION, IMPACT, blastTargets, createBlast } from './Blast'
 import { DivineSoundscape } from '../audio/soundscape'
 import { GameController } from '../game/GameController'
 import { InputController } from '../input/InputController'
 import { GameView } from '../render/GameView'
-import { FACE_STYLES } from '../render/theme'
+import { CUBE_SIZE, FACE_STYLES } from '../render/theme'
 import { Glass, GLASS_BONUS } from './Glass'
-import { createGlassView, GLASS_SIZE } from './GlassView'
+import { createGlassView } from './GlassView'
 import { Overflow, SIZE } from './Overflow'
 import { createScoreEffects } from './ScoreEffects'
 import './style.css'
 
 const el = (id: string) => document.getElementById(id)!
 const mode = document.body.dataset.mode
-const glass = mode === 'arcade' ? null : new Glass()
+const terrain = mode === 'terrain'
+const glass = terrain ? new Terrain() : mode === 'arcade' ? null : new Glass()
 const game = glass ?? new Overflow()
 const view = new GameView(el('game'))
 view.board.fixedSize = SIZE
 if (glass) view.setToppleSurface(landing => {
   if (!glass.blocks.has(landing.row * SIZE + landing.column)) return
-  return { height: GLASS_SIZE, breakSurface: () => {
-    if (landing.targetLevel === 0) glass.breakGlass(landing)
+  const level = glass.glassLevel(landing.row * SIZE + landing.column)
+  return { height: CUBE_SIZE, breakSurface: () => {
+    if (landing.targetLevel === level) glass.breakGlass(landing)
   } }
 })
 const audio = new DivineSoundscape()
 const controller = new GameController(game, view, audio)
 const rules = el('rules') as HTMLDialogElement
 const end = el('end') as HTMLDialogElement
-const key = glass ? 'cubeflip.glass.best' : 'cubeflip.overflow.v1.best'
+const key = terrain ? 'cubeflip.terrain.best' : glass ? 'cubeflip.glass.best' : 'cubeflip.overflow.v1.best'
 let best = 0
 try { best = Number(localStorage.getItem(key)) || 0 } catch { /* session only */ }
 let busy = false
@@ -55,9 +58,10 @@ function hud() {
     }
   }
   el('best').textContent = format(best)
-  el('free').textContent = String(game.empty)
-  el('free').style.color = game.empty <= 5 ? '#ff807d' : ''
-  el('meter').style.setProperty('--fill', game.empty / (SIZE * SIZE) * 100 + '%')
+  const remaining = game instanceof Terrain ? game.movable : game.empty
+  el('free').textContent = String(remaining)
+  el('free').style.color = remaining <= (terrain ? 3 : 5) ? '#ff807d' : ''
+  if (!terrain) el('meter').style.setProperty('--fill', remaining / (SIZE * SIZE) * 100 + '%')
   el('combo').textContent = '×' + Math.max(1, game.combo)
   el('next').innerHTML = game.next.map(id =>
     `<svg viewBox="0 0 40 44" fill="${FACE_STYLES[id].color}"><title>${FACE_STYLES[id].name}</title><path d="M20 1 39 11 20 21 1 11Z"/><path opacity=".8" d="M1 14 18.5 24V43L1 33Z"/><path opacity=".6" d="M39 14 21.5 24V43L39 33Z"/></svg>`
@@ -127,7 +131,7 @@ const input = new InputController(view.element, {
 
 el('help').onclick = () => rules.showModal()
 function showRulesOnFirstVisit() {
-  const seenKey = glass ? 'cubeflip.glass.has-seen-help' : 'cubeflip.blitz.has-seen-help'
+  const seenKey = terrain ? 'cubeflip.terrain.help' : glass ? 'cubeflip.glass.has-seen-help' : 'cubeflip.blitz.has-seen-help'
   try {
     if (localStorage.getItem(seenKey)) return
     localStorage.setItem(seenKey, 'true')
@@ -137,12 +141,20 @@ function showRulesOnFirstVisit() {
   rules.showModal()
 }
 end.oncancel = e => e.preventDefault()
-el('again').onclick = () => {
-  end.close()
+function newGame() {
+  busy = false
   controller.reset()
   obstacles?.reset()
   gain('')
   hud()
+}
+el('again').onclick = () => { end.close(); newGame() }
+if (terrain) {
+  el('help').onclick = () => {
+    el('reroll').hidden = busy || controller.isInputBlocked
+    rules.showModal()
+  }
+  el('reroll').onclick = newGame
 }
 controller.initialize()
 view.prepareEffect(blastPool[0].root)
@@ -171,7 +183,7 @@ view.start(() => {
   hud()
 
   if (game.gameOver) {
-    if (glass) el('reason').textContent = game.empty ? 'NO MOVES LEFT' : 'NO FREE TILES'
+    if (glass) el('reason').textContent = terrain || game.empty ? 'NO MOVES LEFT' : 'NO FREE TILES'
     el('final').textContent = format(game.score)
     el('summary').textContent = game.moves + ' moves · Best ' + format(best)
     end.showModal()

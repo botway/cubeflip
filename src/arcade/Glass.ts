@@ -1,4 +1,4 @@
-import type { ToppleLanding } from '../simulation/gameState'
+import type { CubeState, ToppleLanding } from '../simulation/gameState'
 import { inBlast, Overflow, SIZE } from './Overflow'
 
 export const GLASS_BONUS = 500
@@ -17,9 +17,18 @@ export class Glass extends Overflow {
     for (let i = 0; i < 4; i++) this.placeGlass()
   }
 
-  private placeGlass() {
+  glassLevel(_cell: number): number { return 0 }
+
+  protected override isCovered(cube: CubeState) {
+    return this.blocks.has(cube.row * SIZE + cube.column)
+  }
+
+  protected placeGlass() {
     const cells = this.freeCells()
-    if (cells.length) this.blocks.add(cells[Math.floor(this.random() * cells.length)])
+    if (!cells.length) return undefined
+    const cell = cells[Math.floor(this.random() * cells.length)]
+    this.blocks.add(cell)
+    return cell
   }
 
   get tip() {
@@ -70,21 +79,21 @@ export class Glass extends Overflow {
     return blast
   }
 
-  private canMove() {
+  get movable() {
     const heights = new Map<number, number>()
-    for (const c of this.cubes) if (c.active) heights.set(c.row * SIZE + c.column, c.height)
+    for (const c of this.cubes) if (c.active) heights.set(c.row * SIZE + c.column, this.collisionHeight(c))
     // A tower can always tip at least its top layer onto a shorter neighbor.
-    return this.cubes.some(c => c.active && sides.some(([dr, dc]) => {
+    return this.cubes.filter(c => c.active && !this.isCovered(c) && sides.some(([dr, dc]) => {
       const r = c.row + dr
       const col = c.column + dc
       const allowed = c.height > 1 ? this.allowsToppleCell(r, col) : this.allowsCell(r, col)
       return allowed && (heights.get(r * SIZE + col) ?? 0) < c.height
-    }))
+    })).length
   }
 
   override finishTurn() {
     if (this.moves && this.moves % interval === 0) this.placeGlass()
     super.finishTurn()
-    if (!this.gameOver && this.blocks.size && !this.canMove()) this.gameOver = true
+    if (!this.gameOver && this.blocks.size && this.movable === 0) this.gameOver = true
   }
 }
