@@ -441,3 +441,12 @@ test('a tap can create a power and prevent game over when no flip is available',
   const anchor = game.columns[0][2]
   expect(game.tap(anchor)?.created.get(anchor)).toBe('cross')
 })
+
+test('a flip blasts a pair while automatic waves still require three', () => {
+  const game = board([0,2],[1],[3,2])
+  const turn = game.flip({cell:0,level:1},'east')!
+  expect(game.wave(turn.seeds,turn.drops)).toBeNull()
+  const wave = game.flipWave(turn)!
+  expect(wave.cleared).toEqual(new Set([turn.piece,game.columns[2][1]]))
+  expect(wave.created.size).toBe(0)
+})

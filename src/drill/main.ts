@@ -31,7 +31,7 @@ let selected: Piece | null = null
 let busy = false
 let won = false
 const format = (n: number) => n.toLocaleString('en-US')
-const hint = survival ? 'Flip across, down, or up one step' : 'Swipe a cube to connect 3 · Blast through 6 floor tiles'
+const hint = survival ? 'Flip across, down, or up one step' : 'Swipe a cube to connect 2 · Blast through 6 floor tiles'
 el('tip').textContent = hint
 function hud(chain = 1) {
   if (game.score > best) {
@@ -102,7 +102,7 @@ async function play(piece: Piece, dir: FlipDirection) {
   await mine.settle(piece, turn.shattered)
   if (turn.shattered) gain('Glass +500')
   await resolveImpacts(turn)
-  await resolveTurn(game.wave(turn.seeds, turn.drops))
+  await resolveTurn(game.flipWave(turn))
 }
 
 async function tap(piece: Piece) {
