@@ -8,6 +8,7 @@ export type InputAction =
   | { type: 'zoom'; zoom: number }
 
 export interface InputControllerCallbacks {
+  onTap?: () => void
   onAction: (action: InputAction) => void
   onUnlockAudio: () => void
   isInputBlocked: () => boolean
@@ -95,7 +96,9 @@ export class InputController {
     const startCubeId = this.pointerStart.cubeId
     this.pointerStart = null
     if (distance < SWIPE_THRESHOLD) {
-      if (startCubeId !== null) this.callbacks.onAction({ type: 'select', cubeId: startCubeId })
+      if (startCubeId === null || this.callbacks.isInputBlocked()) return
+      if (this.callbacks.onTap) this.callbacks.onTap()
+      else this.callbacks.onAction({ type: 'select', cubeId: startCubeId })
       return
     }
     if (this.callbacks.isInputBlocked()) return

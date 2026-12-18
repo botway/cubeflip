@@ -99,11 +99,25 @@ async function play(piece: Piece, dir: FlipDirection) {
   const r = row(turn.next), c = col(turn.next)
   audio.playMove({row: row(source.cell),column: col(source.cell)}, {row:r,column:c},piece.color)
   el('tip').textContent = hint
-  let chain = 0
   await mine.settle(piece, turn.shattered)
   if (turn.shattered) gain('Glass +500')
   await resolveImpacts(turn)
-  let wave = game.wave(turn.seeds, turn.drops)
+  await resolveTurn(game.wave(turn.seeds, turn.drops))
+}
+
+async function tap(piece: Piece) {
+  busy = true
+  const wave = game.tap(piece)
+  if (!wave) {
+    await mine.blocked(piece, null)
+    busy = false
+    return
+  }
+  await resolveTurn(wave)
+}
+
+async function resolveTurn(wave: ReturnType<Drill['wave']>) {
+  let chain = 0
   while (true) {
     if (!wave) {
       // The pending rise is consumed once, even if it starts another cascade.
@@ -161,6 +175,7 @@ const blocked = () => busy || rules.open || end.open || view.isInputBlocked
 new InputController(view.element, {
   onUnlockAudio: () => void audio.unlock(),
   isInputBlocked: blocked,
+  onTap: () => { if (selected) void tap(selected) },
   pickCube(event) {
     selected = mine.pick(event)
     return selected ? 0 : null

@@ -411,3 +411,33 @@ test('blocked feedback singles out glass overhead or in the way without spending
   expect(game.flip({cell:1,level:1},'west')).toBeNull()
   expect(game.moves).toBe(0)
 })
+
+test('tap clears a pair in one move without a source lift or automatic pair clears', () => {
+  const game = board([0,2],[1,2],[3,3])
+  const pair = game.columns[0][1]
+  expect(game.wave([pair])).toBeNull()
+  const wave = game.tap(pair)!
+  expect(wave.cleared.size).toBe(2)
+  expect(game.moves).toBe(1)
+  expect(game.raiseColumn()).toBeNull()
+  game.collapse(wave,1,1)
+  expect(game.score).toBe(200)
+  expect(game.tap(game.columns[2][1])?.cleared.size).toBe(2)
+})
+
+test('diagonals, singletons and glass do not spend a tap move', () => {
+  const game = board([1,1,1])
+  game.columns[0][1].glass = true
+  game.blocks.add(0)
+  game.columns[SIZE+1].push({color:1})
+  for (const piece of game.columns[0]) expect(game.tap(piece)).toBeNull()
+  expect(game.moves).toBe(0)
+})
+
+test('a tap can create a power and prevent game over when no flip is available', () => {
+  const game = board([1,1,1,1])
+  game.blocks.add(0)
+  expect(game.stuck).toBe(false)
+  const anchor = game.columns[0][2]
+  expect(game.tap(anchor)?.created.get(anchor)).toBe('cross')
+})

@@ -210,12 +210,27 @@ export class Drill {
   }
 
   get stuck() {
-    return !this.columns.some((column, cell) => column.length &&
-      directions.some(dir => this.destination({ cell, level: column.length - 1 }, dir) >= 0))
+    if (this.columns.some((column, cell) => column.length &&
+      directions.some(dir => this.destination({ cell, level: column.length - 1 }, dir) >= 0))) return false
+    return !this.columns.some((column, cell) => column.some((piece, level) => {
+      if (piece.glass) return false
+      const visible = (level === column.length - 1 && !this.exposed(cell)) ||
+        directions.some(dir => {
+          const next = neighbor(cell, dir)
+          return next < 0 || (this.columns[next].length <= level && !(this.blocks.has(next) && this.glassLevel(next) === level))
+        })
+      return visible && !!this.wave([piece], [], 2)
+    }))
+  }
+
+  tap(piece: Piece) {
+    const wave = this.wave([piece], [], 2)
+    if (wave) this.moves++
+    return wave
   }
 
   // Check groups connected to moved or newly inserted cubes.
-  wave(seeds: Piece[], drops: Piece[] = []) {
+  wave(seeds: Piece[], drops: Piece[] = [], minimum = 3) {
     const spots = this.positions()
     const visited = new Set<Piece>()
     const cleared = new Set<Piece>()
@@ -241,7 +256,7 @@ export class Drill {
           if (other && !other.glass && other.color === seed.color) group.add(other)
         }
       }
-      if (group.size < 3) continue
+      if (group.size < minimum) continue
       const anchor = group.size > 3 && [...group].find(p => !p.power)
       if (anchor) created.set(anchor, group.size === 4 ? 'cross' : 'bomb')
       for (const piece of group) if (piece !== anchor) cleared.add(piece)
