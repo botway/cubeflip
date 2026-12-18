@@ -1,3 +1,4 @@
+import { drawFaceGlyph } from '../render/faceGlyph'
 import * as THREE from 'three'
 import { GameView } from '../render/GameView'
 import { CUBE_SIZE as unit, FACE_STYLES } from '../render/theme'
@@ -101,20 +102,21 @@ export class Mine {
     const material = this.view.faceMaterials[piece.color].clone()
     if (piece.power) {
       const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 256
+      canvas.width = canvas.height = 512
       const ctx = canvas.getContext('2d')!
+      ctx.scale(2, 2)
       ctx.fillStyle = '#10182e'
       ctx.fillRect(0,0,256,256)
       ctx.strokeStyle = FACE_STYLES[piece.color].color
       ctx.lineWidth = 22
       ctx.strokeRect(14,14,228,228)
       ctx.fillStyle = '#ffffff'
-      ctx.font = 'bold 160px system-ui'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(piece.power === 'cross' ? '✛' : '✹',128,134)
-      material.map = new THREE.CanvasTexture(canvas)
-      material.map.colorSpace = THREE.SRGBColorSpace
+      drawFaceGlyph(ctx, piece.power === 'cross' ? '✚' : '✹', 1.5)
+      const texture = new THREE.CanvasTexture(canvas)
+      texture.colorSpace = THREE.SRGBColorSpace
+      // Keep the regular face filtering as the cube turns edge-on.
+      texture.anisotropy = material.map?.anisotropy ?? 1
+      material.map = texture
       material.emissive.set(FACE_STYLES[piece.color].color).multiplyScalar(.22)
     }
     const mesh = new THREE.InstancedMesh(this.geometry, material, capacity)

@@ -1,3 +1,4 @@
+import { drawFaceGlyph } from './faceGlyph'
 import { LandingEffects } from './LandingEffects'
 import * as THREE from 'three'
 import type {
@@ -180,10 +181,7 @@ export class CubeView {
       context.lineWidth = 10
       context.strokeRect(13, 13, 230, 230)
       context.fillStyle = 'rgba(255,255,255,0.92)'
-      context.font = 'bold 104px system-ui, sans-serif'
-      context.textAlign = 'center'
-      context.textBaseline = 'middle'
-      context.fillText(style.symbol, 128, 133)
+      drawFaceGlyph(context, style.symbol)
 
       const texture = new THREE.CanvasTexture(canvas)
       texture.colorSpace = THREE.SRGBColorSpace
