@@ -27,7 +27,7 @@ export const SAME_LEVEL_AVOIDANCE = 0.55
 export const VERTICAL_AVOIDANCE = 0.55
 export const CASCADE_AVOIDANCE = 0.85
 
-export const palette: readonly FaceId[] = [0, 1, 2, 3, 4, 5]
+export const palette: readonly FaceId[] = [0, 1, 2, 3, 4]
 export const FLOOR_GOAL = 6
 export const AREA = SIZE ** 2
 export type Power = 'cross' | 'bomb'
