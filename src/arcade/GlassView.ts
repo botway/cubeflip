@@ -5,7 +5,14 @@ import { SIZE } from './Overflow'
 
 import { CUBE_SIZE, LAYER_SPACING } from '../render/theme'
 
-export function createGlassView(board: BoardView, game: Pick<Glass, 'blocks' | 'glassLevel'>, onBreak: (row: number, column: number, index: number) => void) {
+interface GlassSkin {
+  mesh: THREE.Mesh
+  add(cell: number, pos: THREE.Vector3, neighbor: (cell: number) => THREE.Vector3 | undefined): boolean
+  finish(): void
+  dispose(): void
+}
+
+export function createGlassView(board: BoardView, game: Pick<Glass, 'blocks' | 'glassLevel'>, onBreak: (row: number, column: number, index: number) => void, skin?: GlassSkin) {
   // A single instanced mesh with painted edges avoids refraction and extra render passes.
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 128
@@ -32,20 +39,22 @@ export function createGlassView(board: BoardView, game: Pick<Glass, 'blocks' | '
   mesh.frustumCulled = false
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   board.group.add(mesh)
+  if (skin) board.group.add(skin.mesh)
   const transform = new THREE.Object3D()
   const tracked = new Map<number, { pos: THREE.Vector3, start: number, broken: boolean }>()
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   let dirty = false
-  let shaking: number | null = null
+  let shaking: number[] = []
   let offset = 0
-  function shake(cell: number, amount: number) {
-    shaking = amount ? cell : null
+  function shake(cells: number[], amount: number) {
+    shaking = amount ? cells : []
     offset = amount
     dirty = true
   }
   function reset() {
     mesh.count = 0
     tracked.clear()
+    skin?.finish()
     dirty = false
   }
   function update(liftOffset?: (cell: number) => number) {
@@ -64,7 +73,7 @@ export function createGlassView(board: BoardView, game: Pick<Glass, 'blocks' | '
       }
       const pos = board.positionFor(Math.floor(cell / size), cell % size)
       pos.y += (game.glassLevel(cell) + (liftOffset?.(cell) ?? 0)) * LAYER_SPACING
-      tracked.set(cell, { pos, start: now, broken: false })
+      tracked.set(cell, { pos, start: liftOffset ? now - 340 : now, broken: false })
       dirty = true
     }
     let brokenCount = 0
@@ -76,8 +85,13 @@ export function createGlassView(board: BoardView, game: Pick<Glass, 'blocks' | '
         dirty = true
       }
     }
-    if (!dirty) return
+    if (!dirty) return false
     dirty = false
+    const neighbor = (cell: number) => {
+      const other = tracked.get(cell)
+      if (!other || other.broken || (!reduced && now - other.start < 340)) return
+      return other.pos
+    }
     let index = 0
     for (const [cell, state] of tracked) {
       const t = reduced ? 1 : Math.min(1, (now - state.start) / 340)
@@ -87,15 +101,13 @@ export function createGlassView(board: BoardView, game: Pick<Glass, 'blocks' | '
         tracked.delete(cell)
         continue
       }
+      const center = shaking.includes(cell) ? pos.clone().add(new THREE.Vector3(offset, 0, -offset)) : pos
+      if (skin && neighbor(cell) && skin.add(cell, center, neighbor)) continue
       const pieces = broken ? 4 : 1
       for (let i = 0; i < pieces; i++) {
         const x = i & 1 ? 1 : -1
         const z = i & 2 ? 1 : -1
-        transform.position.copy(pos)
-        if (cell === shaking) {
-          transform.position.x += offset
-          transform.position.z -= offset
-        }
+        transform.position.copy(center)
         transform.rotation.set(0, 0, 0)
         if (broken) {
           transform.position.x += x * (.24 + t * 1.1)
@@ -110,11 +122,14 @@ export function createGlassView(board: BoardView, game: Pick<Glass, 'blocks' | '
         mesh.setMatrixAt(index++, transform.matrix)
       }
     }
+    skin?.finish()
     mesh.count = index
     mesh.boundingSphere = null
     mesh.instanceMatrix.needsUpdate = true
+    return true
   }
-  return { mesh, update, reset, shake, dispose() {
+  return { mesh, pickMeshes: skin ? [mesh, skin.mesh] : [mesh], update, reset, shake, dispose() {
+    skin?.dispose()
     mesh.removeFromParent()
     mesh.dispose()
     geometry.dispose()

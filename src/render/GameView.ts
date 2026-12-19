@@ -264,15 +264,21 @@ export class GameView {
     this.renderer.compile(group, this.camera, this.scene)
   }
 
-  start(onFrame: () => void): void {
+  private redraw = true
+
+  start(onFrame: () => void | boolean): void {
     this.previousTime = performance.now()
     this.animationFrame = (time) => {
       const delta = Math.min((time - this.previousTime) / 1000, 0.05)
       this.previousTime = time
       this.elapsedTime += delta
+      const cameraChanged = this.redraw || this.cameraAngle !== this.targetCameraAngle ||
+        this.userZoom !== this.targetUserZoom || this.cameraFocus.distanceToSquared(this.targetCameraFocus) > 1e-10
       this.advanceCamera(delta)
       this.cubeView.update(delta)
-      onFrame()
+      // Only views that explicitly report an unchanged frame can skip a draw.
+      if (onFrame() === false && !cameraChanged && !this.redraw) return
+      this.redraw = false
       this.cubeView.updateSelector(this.elapsedTime)
       this.renderer.render(this.scene, this.camera)
     }
@@ -294,6 +300,7 @@ export class GameView {
   }
 
   private readonly handleVisibilityChange = (): void => {
+    this.redraw = true
     this.previousTime = performance.now()
     this.updateAnimationLoop()
   }
@@ -313,6 +320,7 @@ export class GameView {
   }
 
   private resize(cubes: readonly CubeState[]): void {
+    this.redraw = true
     this.cubeViewState = cubes
     this.viewportWidth = this.element.clientWidth
     this.viewportHeight = this.element.clientHeight

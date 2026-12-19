@@ -19,9 +19,12 @@
 <dialog id="rules">
 <small>CUBEFLIP DRILL</small><h2 id="rules-title">Break through</h2>
 <p id="objective">Flip across, down, or up one step. Blast through 6 different floor tiles. The column you flip from rises.</p>
-<p>Tap a matching group or flip cubes together to blast 2+. Vertical matches count.</p>
-<p>4 makes a cross blast. 5+ makes a bomb. Drop it, drop a cube onto it, or match it. Blasts also trigger nearby powers.</p>
-<p><span id="glass-frequency"></span> Drop onto it or hit it with a power-up. Drag outside to rotate.</p>
+<p><span id="match-rules"></span><br>Match colors horizontally or vertically.</p>
+<p><span id="power-rules"></span><br> Drop it, drop a cube onto it, or match it. Blasts also trigger nearby powers.</p>
+<p><span id="glass-frequency"></span> Glass breaks on impact with a cube or a power-up blast. Drag outside to rotate.</p>
+<label class="glass-rule"><input type="checkbox" id="cube-slabs">Same-color cubes stick together</label>
+<label class="glass-rule"><input type="checkbox" id="rigid-flip">Rigid Slab Flip</label>
+<label class="glass-rule"><input type="checkbox" id="glass-lock">Glass blocks flips underneath</label>
 <form method="dialog"><button>Play</button><button id="restart">New run</button></form></dialog>
 <dialog id="end"><small id="reason"></small><h2 id="result"></h2><strong id="final"></strong><p id="summary"></p><button id="again"></button></dialog>
 <script type="module" src="../src/drill/main.ts"></script>

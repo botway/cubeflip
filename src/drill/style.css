@@ -3,6 +3,8 @@
 #strata .dug {background:var(--mint);box-shadow:0 0 7px #60f2d578}
 #restart {background:none;color:var(--mint)}
 #gain {font-size:14px}
+.glass-rule {display:flex;align-items:center;gap:10px;font-size:15px;cursor:pointer;padding:6px 0 16px}
+.glass-rule input {width:19px;height:19px;margin:0;accent-color:var(--mint)}
 #tip {bottom:120px}
 
 #combo-pop {

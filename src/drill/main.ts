@@ -1,21 +1,45 @@
 import { DivineSoundscape } from '../audio/soundscape'
 import { InputController } from '../input/InputController'
 import type { FlipDirection } from '../simulation/gameState'
-import { Drill, CEILING, FLOOR_INTERVAL, GLASS_INTERVAL, FLOOR_GOAL, col, row, type Piece } from './Drill'
+import { Drill, RIGID_SLAB_FLIP, MIN_MATCH, CEILING, FLOOR_INTERVAL, GLASS_INTERVAL, GLASS_PER_FLOOR, FLOOR_GOAL, col, row, type Piece } from './Drill'
 import { Mine } from './Mine'
 import '../arcade/style.css'
 import './style.css'
 
 const el = (id: string) => document.getElementById(id)!
-el('glass-frequency').textContent = GLASS_INTERVAL > 0
-  ? 'Glass appears every ' + (Number(GLASS_INTERVAL) === 1 ? 'move.' : GLASS_INTERVAL + ' moves.')
+el('match-rules').textContent = [
+  'Tap ' + MIN_MATCH.tap + '+',
+  'Flip ' + MIN_MATCH.flip + '+',
+  'Cascade ' + MIN_MATCH.cascade + '+',
+  'Column push ' + MIN_MATCH.columnPush + '+',
+].join(' · ')
+el('power-rules').textContent = 'Cross ' + MIN_MATCH.cross + '+ · Bomb ' + MIN_MATCH.bomb + '+'
+el('glass-frequency').textContent = GLASS_INTERVAL > 0 || GLASS_PER_FLOOR > 0
+  ? 'New glass rises from below.'
   : 'Glass appears only at the start.'
 const rules = el('rules') as HTMLDialogElement
 const end = el('end') as HTMLDialogElement
 const audio = new DivineSoundscape()
 const survival = new URLSearchParams(location.search).get('mode') !== 'stage'
 const game = new Drill()
+const glassLock = el('glass-lock') as HTMLInputElement
+glassLock.checked = game.glassBlocksBelow
+glassLock.onchange = () => { game.glassBlocksBelow = glassLock.checked }
 const mine = new Mine(game, (r,c,i) => audio.playGlassBreak(r,c,i), survival)
+const slabToggle = el('cube-slabs') as HTMLInputElement
+const rigidToggle = el('rigid-flip') as HTMLInputElement
+game.rigidFlip = RIGID_SLAB_FLIP
+rigidToggle.checked = game.rigidFlip && game.cubeSlabs
+rigidToggle.disabled = !game.cubeSlabs
+rigidToggle.onchange = () => { game.rigidFlip = rigidToggle.checked }
+slabToggle.checked = game.cubeSlabs
+slabToggle.onchange = () => {
+  game.setCubeSlabs(slabToggle.checked)
+  rigidToggle.disabled = !game.cubeSlabs
+  rigidToggle.checked = game.rigidFlip && game.cubeSlabs
+  mine.reset()
+  hud()
+}
 const { view } = mine
 const key = survival ? 'cubeflip.drill.survival.best' : 'cubeflip.drill.best'
 if (survival) {
@@ -23,7 +47,7 @@ if (survival) {
   el('floor-label').textContent = 'HEIGHT'
   el('strata').hidden = false
   el('rules-title').textContent = 'Stay below the ceiling'
-  el('objective').textContent = 'Each flip lifts its starting column. A floor rises every ' + FLOOR_INTERVAL + ' moves. Keep stacks below ' + CEILING + ' cubes.'
+  el('objective').textContent = 'Each flip lifts its starting column. A floor rises every ' + FLOOR_INTERVAL + ' moves. Including glass, keep stacks below ' + CEILING + ' cubes.'
 }
 let best = 0
 try { best = Number(localStorage.getItem(key)) || 0 } catch { /* session only */ }
@@ -31,7 +55,7 @@ let selected: Piece | null = null
 let busy = false
 let won = false
 const format = (n: number) => n.toLocaleString('en-US')
-const hint = survival ? 'Flip across, down, or up one step' : 'Swipe a cube to connect 2 · Blast through 6 floor tiles'
+const hint = survival ? 'Flip across, down, or up one step' : 'Swipe a cube to connect ' + MIN_MATCH.flip + ' · Blast through 6 floor tiles'
 el('tip').textContent = hint
 function hud(chain = 1) {
   if (game.score > best) {
@@ -92,17 +116,18 @@ async function play(piece: Piece, dir: FlipDirection) {
     gain(glass === null ? 'Blocked' : 'Glass')
     await mine.blocked(piece, glass)
     busy = false
-    if (!survival) el('tip').textContent = game.exposed(source.cell) ? 'Shatter the glass to unlock this column' : 'Flip across, down, or up one step'
+    if (!survival) el('tip').textContent = glass !== null ? 'Shatter the glass to clear the way' : 'Flip across, down, or up one step'
     return
   }
   busy = true
   const r = row(turn.next), c = col(turn.next)
   audio.playMove({row: row(source.cell),column: col(source.cell)}, {row:r,column:c},piece.color)
   el('tip').textContent = hint
-  await mine.settle(piece, turn.shattered)
-  if (turn.shattered) gain('Glass +500')
+  if ('roll' in turn && turn.roll) await mine.roll(turn.roll)
+  else await mine.settle(piece, turn.shattered, false, 'cavity' in turn)
+  if (turn.shattered) gain('Glass +' + format(turn.brokenCount * 500))
   await resolveImpacts(turn)
-  await resolveTurn(game.matchWave(turn))
+  await resolveTurn(game.matchWave('flip', turn))
 }
 
 async function tap(piece: Piece) {
@@ -130,7 +155,7 @@ async function resolveTurn(wave: ReturnType<Drill['wave']>, tapped = false) {
       audio.playRise(row(rise.cell), col(rise.cell), rise.color)
       await mine.settle(undefined, false, true)
       if ('floor' in rise) break
-      wave = game.wave(rise.seeds)
+      wave = game.matchWave('columnPush', rise)
       if (!wave) continue
     }
     chain++
@@ -140,7 +165,7 @@ async function resolveTurn(wave: ReturnType<Drill['wave']>, tapped = false) {
     const colors = [...wave.cleared].slice(0,6).map(p => p.color)
     if ([...wave.cleared].some(p => p.power)) audio.playBlitzImpact(row(spot.cell),col(spot.cell),first.color,true)
     else if (!tapped || chain > 1) audio.playStackArpeggio(row(spot.cell),col(spot.cell),0,colors.length,colors,'down')
-    await mine.blast(wave.cleared)
+    await mine.blast(wave.cleared, wave.created)
     const previous = game.score
     const settled = game.collapse(wave,chain, survival ? 1 : undefined)
     if (wave.created.size) el('tip').textContent = 'Drop a power cube, land on it, or match it'
@@ -148,9 +173,8 @@ async function resolveTurn(wave: ReturnType<Drill['wave']>, tapped = false) {
     hud(chain)
     await mine.settle()
     await resolveImpacts(settled)
-    wave = game.matchWave(settled)
+    wave = game.matchWave('cascade', settled)
   }
-  if (!(survival && game.atCeiling)) game.addGlass()
   hud(chain || 1)
   busy = false
   if (survival) {

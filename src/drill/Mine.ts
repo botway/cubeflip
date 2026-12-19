@@ -1,9 +1,11 @@
 import { drawFaceGlyph } from '../render/faceGlyph'
 import * as THREE from 'three'
 import { GameView } from '../render/GameView'
-import { CUBE_SIZE as unit, FACE_STYLES } from '../render/theme'
+import { CUBE_SIZE as unit, CUBE_SPACING, FACE_STYLES } from '../render/theme'
+import { CubeSkin } from './CubeSkin'
+import { createGlassSkin } from './GlassSkin'
 import { createGlassView } from '../arcade/GlassView'
-import { Drill, BASE_LAYERS, CEILING, SIZE, row, col, type Spot, type Piece } from './Drill'
+import { Drill, BASE_LAYERS, CEILING, AREA, SIZE, row, col, type Spot, type Piece, type Roll } from './Drill'
 
 const capacity = SIZE ** 3
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -20,7 +22,7 @@ function warningRims() {
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false })
-  const rims = new THREE.InstancedMesh(new THREE.BoxGeometry(unit, unit, unit), material, SIZE ** 2)
+  const rims = new THREE.InstancedMesh(new THREE.BoxGeometry(unit, unit, unit), material, AREA * (CEILING+1))
   material.polygonOffset = true
   material.polygonOffsetFactor = -1
   material.polygonOffsetUnits = -1
@@ -33,16 +35,21 @@ export class Mine {
   readonly view = new GameView(document.getElementById('game')!)
   private game: Drill
   private readonly survival: boolean
-  private readonly warnings: { mesh: THREE.InstancedMesh; index: number; rest: THREE.Vector3 }[] = []
+  private readonly warnings: { mesh: THREE.InstancedMesh | null; index: number; rest: THREE.Vector3; tile?: Piece }[] = []
   private readonly warningMatrix = new THREE.Matrix4()
   private readonly rims = warningRims()
   private readonly warningColor = new THREE.Color()
+  private skin?: CubeSkin
+  private rollingSkin?: CubeSkin
   private glass: ReturnType<typeof createGlassView>
+  private readonly glassSkin?: ReturnType<typeof createGlassSkin>
+  private glassDanger = false
   private geometry = new THREE.BoxGeometry(unit, unit, unit)
   private transform = new THREE.Object3D()
   private batches = new Map<string, { mesh: THREE.InstancedMesh; pieces: Piece[] }>()
   private glassLevels = new Map<number, number>()
   private holdGlass = false
+  private dirty = true
   private frame?: (now: number) => void
   private spots = new Map<Piece, Spot>()
   private sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(.105,.105,.105),
@@ -52,7 +59,10 @@ export class Mine {
     this.game = game
     this.view.board.fixedSize = SIZE
     this.view.sync([], true)
-    this.glass = createGlassView(this.view.board, game, shatter)
+    if (CUBE_SPACING === unit) {
+      this.glassSkin = createGlassSkin(SIZE, cell => survival && game.glassLevel(cell) >= CEILING - 2)
+    }
+    this.glass = createGlassView(this.view.board, game, shatter, this.glassSkin)
     this.sparks.count = 0
     this.sparks.frustumCulled = false
     this.view.board.group.add(this.sparks)
@@ -61,9 +71,14 @@ export class Mine {
     this.reset()
     this.view.start(() => {
       const now = performance.now()
+      const animating = !!this.frame
       this.frame?.(now)
-      if (!reduced && this.warnings.length) this.pulseWarnings(now)
-      if (!this.holdGlass) this.glass.update()
+      const warning = !reduced && (this.warnings.length > 0 || this.glassDanger)
+      if (warning) this.pulseWarnings(now)
+      const glassChanged = !this.holdGlass && this.glass.update()
+      const changed = animating || warning || glassChanged || this.dirty
+      this.dirty = false
+      return changed
     })
   }
 
@@ -132,7 +147,12 @@ export class Mine {
 
   pick(event: PointerEvent) {
     const batches = [...this.batches.values()]
-    const hit = this.view.pickObjects(event, [...batches.map(b => b.mesh), this.glass.mesh])
+    const objects: THREE.Object3D[] = [...batches.map(b => b.mesh), ...this.glass.pickMeshes]
+    if (this.skin?.mesh.visible) objects.push(this.skin.mesh)
+    const hit = this.view.pickObjects(event, objects)
+    if (this.skin && hit?.object === this.skin.mesh && hit.faceIndex != null) {
+      return this.skin.owners[Math.floor(hit.faceIndex / 2)] ?? null
+    }
     if (!hit || hit.instanceId === undefined) return null
     const batch = batches.find(b => b.mesh === hit.object)
     return batch?.pieces[hit.instanceId] ?? null
@@ -144,31 +164,56 @@ export class Mine {
     return p
   }
 
-  private draw(change?: (piece: Piece, obj: THREE.Object3D) => number) {
+  private draw(change?: (piece: Piece, obj: THREE.Object3D) => number, hidden?: ReadonlySet<Piece>) {
+    this.dirty = true
     for (const {mesh, pieces} of this.batches.values()) {
       mesh.count = 0
       pieces.length = 0
     }
+    const merge = this.game.cubeSlabs && CUBE_SPACING === unit
+    if (merge && !this.skin) {
+      this.skin = new CubeSkin(this.view.faceMaterials[0].map?.anisotropy ?? 1)
+      this.view.board.group.add(this.skin.mesh)
+    }
+    this.skin?.tiles.clear()
     this.warnings.length = 0
+    const danger = !change && this.survival ? this.game.ceilingWarnings() : undefined
     const obj = this.transform
     for (const [piece, spot] of this.spots) {
-      if (piece.glass) continue
-      const {mesh, pieces} = this.batch(piece)
+      if (piece.glass || hidden?.has(piece)) continue
       obj.position.copy(this.position(spot))
       obj.rotation.set(0,0,0)
       obj.scale.setScalar(1)
       const glow = change?.(piece, obj) ?? 1
+      const warning = danger?.has(piece)
+      if (merge && this.skin && !piece.power && obj.scale.x === 1 && obj.scale.y === 1 &&
+          obj.rotation.x === 0 && obj.rotation.z === 0) {
+        const position = obj.position.clone()
+        this.skin.tiles.set(spot.level*AREA + spot.cell, {piece,spot,position,glow})
+        if (warning) this.warnings.push({mesh:null, index:0, rest:position, tile:piece})
+        continue
+      }
+      const {mesh, pieces} = this.batch(piece)
       obj.updateMatrix()
       mesh.setMatrixAt(mesh.count, obj.matrix)
-      if (!change && this.survival && spot.level >= CEILING - 2 &&
-          spot.level === this.game.columns[spot.cell].length - 1) {
-        this.warnings.push({mesh, index: mesh.count, rest: obj.position.clone()})
-      }
+      if (warning) this.warnings.push({mesh, index: mesh.count, rest: obj.position.clone()})
       mesh.setColorAt(mesh.count++, new THREE.Color(glow,glow,glow))
       pieces.push(piece)
     }
-    this.rims.count = this.warnings.length
-    if (this.warnings.length) this.pulseWarnings(performance.now())
+    this.glassDanger = false
+    this.glassSkin?.setWarning(0,0)
+    if (!change && this.survival) {
+      for (const cell of this.game.blocks) {
+        const level = this.game.glassLevel(cell)
+        if (level >= CEILING - 2 && this.game.exposed(cell)) {
+          if (this.glassSkin) this.glassDanger = true
+          else this.warnings.push({mesh: null, index: 0, rest: this.position({cell, level})})
+        }
+      }
+    }
+    this.skin?.update(!this.warnings.length)
+    this.rims.count = 0
+    if (this.warnings.length || this.glassDanger) this.pulseWarnings(performance.now())
     for (const {mesh} of this.batches.values()) {
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
@@ -180,10 +225,19 @@ export class Mine {
     const phase = now * Math.PI / 540
     const pulse = reduced ? .7 : (.5 + .5 * Math.cos(phase)) ** 2
     const shake = reduced ? 0 : unit * .007 * pulse ** 3 * Math.sin(phase * 7)
-    this.rims.material.opacity = .42 + .43 * pulse
-    this.warningColor.setRGB(1 + 1.7 * pulse, 1 + 1.02 * pulse, 1 + .83 * pulse)
+    if (this.glassDanger) this.glassSkin?.setWarning(pulse,shake)
+    this.rims.material.opacity = .45 + .52 * pulse
+    this.warningColor.setRGB(1 + 2.4 * pulse, 1 + 1.45 * pulse, 1 + 1.2 * pulse)
     let rim = 0
-    for (const {mesh, index, rest} of this.warnings) {
+    for (const {mesh, index, rest, tile} of this.warnings) {
+      if (!mesh) {
+        if (tile) {
+          this.skin?.tint(tile, this.warningColor, shake)
+          continue
+        }
+        this.rims.setMatrixAt(rim++, this.warningMatrix.makeTranslation(rest.x, rest.y, rest.z))
+        continue
+      }
       this.warningMatrix.makeTranslation(rest.x + shake, rest.y, rest.z - shake)
       if (!reduced) {
         mesh.setMatrixAt(index, this.warningMatrix)
@@ -193,6 +247,7 @@ export class Mine {
       mesh.setColorAt(index, this.warningColor)
       mesh.instanceColor!.needsUpdate = true
     }
+    this.rims.count = rim
     this.rims.instanceMatrix.needsUpdate = true
   }
 
@@ -216,11 +271,14 @@ export class Mine {
 
   async blocked(target: Piece, glassCell: number | null) {
     if (reduced) return
+    const sheet = glassCell === null ? [] : this.game.glassSheet(glassCell)
+    const spot = this.spots.get(target)
+    const slab = spot && this.game.movingSlab(spot)
     await this.animate(220, t => {
       const offset = unit * .044 * Math.sin(t * Math.PI * 4) * (1 - t) ** 2
-      if (glassCell !== null) this.glass.shake(glassCell, offset)
+      if (glassCell !== null) this.glass.shake(sheet, offset)
       this.draw((piece, obj) => {
-        if (piece !== target) return 1
+        if (piece !== target && !slab?.has(piece)) return 1
         obj.position.x += offset
         obj.position.z -= offset
         return 1 + .35 * Math.sin(Math.PI * t)
@@ -229,12 +287,53 @@ export class Mine {
     this.draw()
   }
 
-  async settle(rolling?: Piece, shatter = false, lifting = false) {
+  async roll({targets,pivot,dx,dz,lift,slide}: Roll) {
+    this.holdGlass = true
+    const group = new THREE.Group()
+    group.position.copy(this.position(pivot)).addScaledVector(new THREE.Vector3(dx,-1,dz),unit/2)
+    const skin = this.rollingSkin ??= new CubeSkin(1,this.skin?.mesh.material)
+    skin.tiles.clear()
+    for (const piece of targets.keys()) {
+      const spot = this.spots.get(piece)!
+      const position = this.position(spot).sub(group.position)
+      this.spots.delete(piece)
+      if (piece.power) {
+        const cube = new THREE.Mesh(this.geometry,this.batch(piece).mesh.material)
+        cube.position.copy(position)
+        cube.castShadow = true
+        group.add(cube)
+      } else {
+        skin.tiles.set(spot.level*AREA+spot.cell,{piece,spot,position,glow:1})
+      }
+    }
+    skin.update()
+    group.add(skin.mesh)
+    this.view.board.group.add(group)
+    this.draw(() => 1)
+    const axis = new THREE.Vector3(dz,0,-dx)
+    const start = group.position.clone()
+    await this.animate(slide ? 285 : lift ? 510 : 380,t => {
+      if (slide) {
+        const distance = unit*t*t*(3-2*t)
+        group.position.set(start.x+dx*distance,start.y,start.z+dz*distance)
+        return
+      }
+      const rise = Math.min(1,t/.36)
+      const u = lift ? Math.max(0,(t-.36)/.64) : t
+      group.position.y = start.y + lift*unit*rise*rise*(3-2*rise)
+      group.setRotationFromAxisAngle(axis,Math.PI/2*u*u*(3-2*u))
+    })
+    group.removeFromParent()
+    for (const [piece,spot] of targets) this.spots.set(piece,spot)
+    await this.settle()
+  }
+
+  async settle(rolling?: Piece, shatter = false, lifting = false, cavity = false) {
     this.holdGlass = shatter
     const old = this.spots
     this.spots = this.game.positions()
     const paths = new Map<Piece, { from: THREE.Vector3; to: THREE.Vector3 }>()
-    const added = this.game.columns.map(column => column.filter(p => !old.has(p)).length)
+    const added = this.game.columns.map(column => column.filter(p => !p.gap && !old.has(p)).length)
     for (const [piece, spot] of this.spots) {
       const prev = old.get(piece)
       if (!prev) {
@@ -259,10 +358,11 @@ export class Mine {
     const fullFloor = lifting && added.every(count => count === 1)
     await this.animate(fullFloor ? 540 : lifting ? 340 : shatter ? 490 : rolling ? 325 : 260, t => {
       if (t >= .64) this.holdGlass = false
-      if (!rolling && this.glassLevels.size) {
+      if (!this.holdGlass && this.glassLevels.size) {
         this.glass.update(cell => {
-          const delta = (oldHeights.get(cell) ?? (fullFloor ? -1 : 0)) - this.game.glassLevel(cell)
-          const progress = lifting ? t*t*(3-2*t) : delta > 0 ? t*t : 1 - (1-t)**3
+          const delta = (oldHeights.get(cell) ?? (lifting ? -1 : 0)) - this.game.glassLevel(cell)
+          const u = rolling ? Math.max(0, (t-.4)/.6) : t
+          const progress = lifting ? t*t*(3-2*t) : delta > 0 ? u*u : 1 - (1-u)**3
           return delta * (1 - progress)
         })
       }
@@ -271,6 +371,18 @@ export class Mine {
         if (!path) return 1
         const {from,to} = path
         if (piece === rolling) {
+          if (cavity) {
+            // Tuck the rotating corners into the opening, then fall inside it.
+            const slide = Math.min(1, t / (from.y > to.y ? .62 : 1))
+            const u = slide * slide * (3 - 2 * slide)
+            const angle = u * Math.PI / 2
+            const fit = 1 / (Math.cos(angle) + Math.sin(angle))
+            obj.scale.set(from.x === to.x ? 1 : fit, fit, from.z === to.z ? 1 : fit)
+            obj.position.lerpVectors(from, to, u)
+            obj.position.y = from.y + (to.y - from.y) * Math.max(0, (t - .62) / .38) ** 2
+            obj.rotation.set((to.z-from.z)/unit*angle, 0, (from.x-to.x)/unit*angle)
+            return 1
+          }
           if (to.y > from.y) {
             // Lift clear of the step, then roll over its edge.
             const lift = Math.min(1, t / .52)
@@ -301,7 +413,43 @@ export class Mine {
     this.draw()
   }
 
-  async blast(pieces: Set<Piece>) {
+  async blast(pieces: Set<Piece>, created: ReadonlyMap<Piece,unknown>) {
+    // Keep each connected match welded through the pulse and contraction.
+    // A surviving power-up anchors its group's contraction.
+    const skin = this.rollingSkin ??= new CubeSkin(1,this.skin?.mesh.material)
+    skin.tiles.clear()
+    const centers = new Map<Piece,THREE.Vector3>()
+    const matched = new Set([...pieces,...created.keys()])
+    for (const piece of matched) {
+      const spot = this.spots.get(piece)!
+      skin.tiles.set(spot.level*AREA+spot.cell,{piece,spot,position:this.position(spot),glow:1})
+    }
+    for (const tile of skin.tiles.values()) {
+      if (centers.has(tile.piece)) continue
+      const center = new THREE.Vector3()
+      let anchor: THREE.Vector3 | undefined
+      const group = new Set([tile])
+      for (const member of group) {
+        const {piece,spot,position} = member
+        centers.set(piece,center)
+        center.add(position)
+        if (created.has(piece)) anchor = position
+        const key = spot.level*AREA+spot.cell
+        for (const shift of [1,-1,SIZE,-SIZE,AREA,-AREA]) {
+          const other = skin.tiles.get(key+shift)
+          if (!other || other.piece.color !== piece.color) continue
+          if (Math.abs(shift) === 1 && row(other.spot.cell) !== row(spot.cell)) continue
+          if (Math.abs(shift) === SIZE && other.spot.level !== spot.level) continue
+          group.add(other)
+        }
+      }
+      if (anchor) center.copy(anchor)
+      else center.divideScalar(group.size)
+    }
+    this.draw(() => 1,matched)
+    // Different colors can separate as they shrink towards separate centers.
+    skin.update(false)
+    this.view.board.group.add(skin.mesh)
     const particles = [...pieces].slice(0,60).flatMap(piece => {
       const origin = this.position(this.spots.get(piece)!)
       return Array.from({length:6}, () => ({
@@ -312,13 +460,12 @@ export class Mine {
     this.sparks.count = reduced ? 0 : particles.length
     particles.forEach((p,i) => this.sparks.setColorAt(i,p.color))
     if (this.sparks.instanceColor) this.sparks.instanceColor.needsUpdate = true
-    await this.animate(310,t => {
-      this.draw((piece,obj) => {
-        if (!pieces.has(piece)) return 1
-        obj.scale.setScalar(t < .3 ? 1 + .07*Math.sin(t/.3*Math.PI) : (1-t)/.7)
-        return 1+5*Math.sin(Math.PI*t)
-      })
-      const u = Math.max(0,(t-.24)/.76)
+    await this.animate(430,t => {
+      const fuse = Math.min(1,t/.42)
+      const burst = Math.min(1,Math.max(0,(t-.42)/.4))
+      const scale = (1 + .045*Math.sin(fuse*Math.PI)) * (1-burst*burst)
+      skin.contract(centers,scale,1 + 4*fuse*fuse)
+      const u = Math.max(0,(t-.42)/.58)
       particles.forEach((p,i) => {
         const obj = this.transform
         obj.position.copy(p.origin).addScaledVector(p.velocity,u)
@@ -331,5 +478,6 @@ export class Mine {
       this.sparks.instanceMatrix.needsUpdate = true
     })
     this.sparks.count = 0
+    skin.mesh.removeFromParent()
   }
 }
